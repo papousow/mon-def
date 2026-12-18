@@ -89,7 +89,11 @@ html.js-reveal .reveal-soft { opacity: 0; transform: translateY(14px); transitio
 html.js-reveal .reveal-soft.is-visible { opacity: 1; transform: none; }
 
 /* ---------- Application : barre du haut en verre, cartes plus douces ---------- */
-.topbar { transition: background-color 0.3s, box-shadow 0.3s, backdrop-filter 0.3s; }
+.topbar { transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.3s, box-shadow 0.3s, backdrop-filter 0.3s; }
+/* v50 : l'en-tête se cache quand on descend et revient dès qu'on remonte */
+.topbar.is-hidden { transform: translateY(-110%); box-shadow: none; }
+/* Menu ouvert : l'en-tête reste là, sans effet de verre, pour que le menu s'ouvre en plein écran */
+body.drawer-open .topbar { transform: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 .topbar.is-scrolled {
   background: rgba(var(--em950-rgb), 0.82);
   -webkit-backdrop-filter: saturate(160%) blur(12px); backdrop-filter: saturate(160%) blur(12px);
@@ -125,6 +129,6 @@ html.js-reveal .reveal-soft.is-visible { opacity: 1; transform: none; }
   html { scroll-behavior: auto; }
   html.js-reveal .reveal, html.js-reveal .reveal-soft { opacity: 1; transform: none; transition: none; }
   .scroll-hint-arrow::after { animation: none; opacity: 1; }
-  .option-card, .exam-card, .home-subj, #back-to-top { transition: none; }
+  .option-card, .exam-card, .home-subj, #back-to-top, .topbar { transition: none; }
   .option-card:hover, .exam-card:hover, .home-subj:hover { transform: none; }
 }

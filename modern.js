@@ -56,18 +56,28 @@
 
   var topbar = document.querySelector(".topbar");
   var ticking = false;
+  var lastY = window.scrollY || 0;
   function onScroll() {
     ticking = false;
     var y = window.scrollY || root.scrollTop || 0;
     var max = (root.scrollHeight - window.innerHeight) || 1;
     bar.style.transform = "scaleX(" + Math.min(1, Math.max(0, y / max)) + ")";
-    if (topbar) topbar.classList.toggle("is-scrolled", y > 12);
+    if (topbar) {
+      topbar.classList.toggle("is-scrolled", y > 12);
+      // En-tête : caché en descendant, visible dès qu'on remonte, toujours visible en haut de page ou menu ouvert.
+      var dy = y - lastY;
+      var keep = y < 80 || document.body.classList.contains("drawer-open") || topbar.contains(document.activeElement);
+      if (keep || dy < -6) topbar.classList.remove("is-hidden");
+      else if (dy > 6 && y > 140) topbar.classList.add("is-hidden");
+      if (Math.abs(dy) > 6 || keep) lastY = y;
+    }
     top.classList.toggle("is-shown", y > window.innerHeight * 0.9);
   }
   window.addEventListener("scroll", function () {
     if (!ticking) { ticking = true; window.requestAnimationFrame(onScroll); }
   }, { passive: true });
   window.addEventListener("resize", onScroll, { passive: true });
+  if (topbar) topbar.addEventListener("focusin", function () { topbar.classList.remove("is-hidden"); });
   onScroll();
 
   // ---- « Créer mon compte » : remonte au formulaire d'inscription ----
