@@ -1,0 +1,1223 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <!-- Protection du navigateur : le site ne peut parler qu'à lui-même et à sa base MON DEF (Supabase) ; pas de plugins, pas de <base>, formulaires internes seulement. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://okduqwasbpopduizklic.supabase.co; connect-src 'self' https://okduqwasbpopduizklic.supabase.co; object-src 'none'; base-uri 'none'; form-action 'self'" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <!-- Anti-cadre : GitHub Pages ne peut pas envoyer l'en-tête frame-ancestors, donc s'il est affiché dans le cadre d'un autre site, le site se cache aussitôt (impossible de piéger un clic) et tente de s'en libérer. -->
+  <script>if (window.top !== window.self) { document.documentElement.style.display = "none"; try { window.top.location = window.self.location; } catch (e) { /* rien : la page reste cachée */ } }</script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" id="meta-theme-color" content="#022c22" />
+  <!-- Thèmes (Émeraude, Océan, Nuit) : appliqués avant l'affichage, pour éviter tout clignotement -->
+  <script src="theme.js?v=49"></script>
+  <!-- v41 : si une session est gardée sur cet appareil, on n'affiche PAS la page de connexion pendant que le site la rouvre (écran d'attente à la place) : plus d'aller-retour visible à l'actualisation. -->
+  <script>(function () { try { var s = JSON.parse(localStorage.getItem("mondef_sb_session") || "null"); if (s && s.access_token && s.refresh_token && s.user) document.documentElement.classList.add("sb-restoring"); } catch (e) { /* stockage bloqué : la page de connexion s'affiche normalement */ } })();</script>
+  <title>MON DEF — Annales, Exercices, Devoirs, Cours & Corrigés du DEF (Mali)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- Polices : chargées sans bloquer l'affichage (la page de connexion apparaît tout de suite avec les polices du téléphone, puis les polices MON DEF prennent le relais). -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@700;800&display=swap" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@700;800&display=swap"></noscript>
+  <link rel="stylesheet" href="styles.css?v=49" />
+  <link rel="stylesheet" href="modern.css?v=49" />
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <!-- v44 : aperçu du lien quand on le partage (WhatsApp, Facebook, SMS…) : titre, description et image. Les adresses sont complètes (https://papousow.github.io/mon-def/…) car les applications de partage ne lisent pas le site comme un navigateur. -->
+  <meta name="description" content="Annales, exercices, devoirs, cours et corrigés du DEF malien, par option. Corrigés gratuits pendant 7 jours, puis 500 FCFA pour toute l'année." />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="MON DEF" />
+  <meta property="og:locale" content="fr_FR" />
+  <meta property="og:url" content="https://papousow.github.io/mon-def/" />
+  <meta property="og:title" content="MON DEF — Sujets du DEF malien" />
+  <meta property="og:description" content="Annales, exercices et corrigés par option. Corrigés gratuits pendant 7 jours, puis 500 FCFA pour toute l'année." />
+  <meta property="og:image" content="https://papousow.github.io/mon-def/og-image.jpg" />
+  <meta property="og:image:type" content="image/jpeg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="MON DEF — Sujets du DEF malien : annales, exercices et corrigés par option" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="MON DEF — Sujets du DEF malien" />
+  <meta name="twitter:description" content="Annales, exercices et corrigés par option. Corrigés gratuits pendant 7 jours, puis 500 FCFA pour toute l'année." />
+  <meta name="twitter:image" content="https://papousow.github.io/mon-def/og-image.jpg" />
+</head>
+<body>
+
+  <!-- Écran d'attente (v41) : visible seulement pendant la réouverture d'une session gardée -->
+  <div id="boot-splash" class="boot-splash" role="status" aria-live="polite">
+    <div class="boot-mark">MON DEF</div>
+    <div class="boot-spin" aria-hidden="true"></div>
+    <div class="boot-text">Chargement…</div>
+  </div>
+
+  <!-- Icônes (v26) : un trait fin, hérite la couleur du texte -->
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+    <symbol id="i-clipboard" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></symbol>
+    <symbol id="i-book-open" viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></symbol>
+    <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+    <symbol id="i-crown" viewBox="0 0 24 24"><path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7z"/><path d="M5 20h14"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M9.9 4.24A10.4 10.4 0 0 1 12 4c6.4 0 10 8 10 8a17.6 17.6 0 0 1-2.16 3.19"/><path d="M6.6 6.6A17.2 17.2 0 0 0 2 12s3.6 8 10 8a10.2 10.2 0 0 0 5.4-1.6"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><path d="m2 2 20 20"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  </svg>
+
+
+  <!-- ==================== PORTAIL CONNEXION / INSCRIPTION OBLIGATOIRE ==================== -->
+  <div id="auth-gate" class="auth-gate">
+    <div class="announce-bar" role="region" aria-label="Annonce" hidden><div class="announce-track"></div><button type="button" class="announce-close" aria-label="Fermer l'annonce" onclick="closeAnnonce()">×</button></div>
+    <canvas id="auth-canvas"></canvas>
+    <div class="auth-glow glow-emerald"></div>
+    <div class="auth-glow glow-gold"></div>
+
+    <div class="auth-container">
+      <!-- Colonne Gauche : Présentation & Aperçu 3D animé -->
+      <div class="auth-showcase stagger-1">
+        <div class="brand-pill">
+          <span class="pulse-dot"></span>
+          <span>Plateforme de révision • Mali</span>
+        </div>
+
+        <h1 class="auth-hero-title">
+          Réussis ton examen avec <span class="text-gold">MON DEF</span>
+        </h1>
+        <p class="auth-hero-subtitle">
+          Retrouve gratuitement les sujets du DEF malien et les exercices classés par option
+          (<strong>DEF Classique, sans arabe, et DEF Franco-Arabe, avec l'arabe</strong>). <span data-promo="on">Les corrigés sont
+          <strong>gratuits jusqu'au 31 décembre 2026</strong>, puis ouverts avec le
+          <strong>Pass Annuel à 500 FCFA / an</strong>.</span><span data-promo="off" hidden>Les corrigés sont ouverts avec le
+          <strong>Pass Annuel à 500 FCFA / an</strong>.</span>
+        </p>
+
+        <!-- Carte 3D flottante -->
+        <div class="floating-preview-card">
+          <div class="preview-header">
+            <span class="badge-serie">Chaque sujet</span>
+            <span class="badge-price">Pass 500 F / an</span>
+          </div>
+          <h3>L'énoncé est gratuit, le corrigé s'ouvre avec le Pass</h3>
+          <p>Ouvre le sujet en PDF depuis ton téléphone. Le corrigé, rédigé par MON DEF étape par étape, se débloque avec le Pass Annuel.</p>
+          <div class="preview-footer">
+            <span>📄 Énoncé gratuit</span>
+            <span>🔒 Corrigé avec le Pass</span>
+          </div>
+        </div>
+
+        <div class="auth-stats-row">
+          <div class="stat-box">
+            <strong class="counter" data-target="2">2</strong>
+            <span>Options du DEF</span>
+          </div>
+          <div class="stat-box">
+            <strong>1986</strong>
+            <span>Premières annales</span>
+          </div>
+          <div class="stat-box">
+            <strong>500 F</strong>
+            <span>Pass Annuel (12 mois)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Colonne Droite : Formulaire stylé -->
+      <div class="auth-card stagger-2">
+        <div class="auth-card-header">
+          <div class="logo-mark">MD</div>
+          <div>
+            <h2>MON DEF</h2>
+            <p>Espace Candidats</p>
+          </div>
+        </div>
+
+        <!-- Bouton Google -->
+        <button type="button" id="btn-google-signin" class="btn-google">
+          <svg width="20" height="20" viewBox="0 0 48 48">
+            <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+            <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+            <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+            <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+          </svg>
+          <span>Continuer avec Google</span>
+        </button>
+
+        <div class="auth-divider"><span>ou avec ton compte MON DEF</span></div>
+
+        <!-- Onglets Inscription / Connexion -->
+        <div class="auth-tabs">
+          <button type="button" class="auth-tab active" data-tab="register">Inscription</button>
+          <button type="button" class="auth-tab" data-tab="login">Connexion</button>
+          <div class="tab-indicator" id="auth-tab-indicator"></div>
+        </div>
+
+        <div id="auth-alert" class="auth-alert hidden"></div>
+
+        <!-- Formulaire Inscription -->
+        <form id="form-register" class="auth-form" autocomplete="off">
+          <div class="form-row">
+            <div class="form-group">
+              <label>Nom</label>
+              <input type="text" id="reg-lastname" placeholder="Ex : Traoré" required autocomplete="off" />
+            </div>
+            <div class="form-group">
+              <label>Prénom</label>
+              <input type="text" id="reg-firstname" placeholder="Ex : Aminata" required autocomplete="off" />
+            </div>
+          </div>
+          <div class="form-group">
+              <label for="reg-serie">Option du DEF</label>
+              <select id="reg-serie" required>
+                <option value="CLASSIQUE">DEF Classique (sans arabe)</option>
+                <option value="FRANCO-ARABE">DEF Franco-Arabe (avec l'arabe)</option>
+              </select>
+          </div>
+          <div class="form-group">
+            <label for="reg-city">Ville</label>
+            <input type="text" id="reg-city" list="dl-villes" placeholder="Ex : Bamako" required autocomplete="off" autocapitalize="words" maxlength="80" />
+          </div>
+          <div class="form-group">
+            <label for="reg-school">École</label>
+            <input type="text" id="reg-school" list="dl-lycees" placeholder="Ex : École fondamentale de Badalabougou" required autocomplete="off" autocapitalize="words" maxlength="120" />
+            <p class="field-hint" id="reg-school-hint">Choisis dans la liste ou écris le nom de ton école. Candidat libre ? Écris « Candidat libre ».</p>
+          </div>
+          <datalist id="dl-villes"></datalist>
+          <datalist id="dl-lycees"></datalist>
+          <div class="form-group">
+            <label>Adresse e-mail ou Téléphone (+223)</label>
+            <input type="text" id="reg-email" placeholder="aminata@exemple.ml ou 70000000" required autocomplete="off" autocapitalize="none" />
+          </div>
+          <div class="form-group">
+            <label>Mot de passe</label>
+            <div class="pw-wrap">
+              <input type="password" id="reg-password" placeholder="Minimum 8 caractères" required minlength="8" autocomplete="new-password" />
+              <button type="button" class="pw-toggle" data-pw="reg-password" aria-label="Afficher le mot de passe" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg></button>
+            </div>
+          </div>
+          <label class="terms-check">
+            <input type="checkbox" id="reg-terms" required />
+            <span>J'ai lu et j'accepte les <a href="#" onclick="openTerms(event)">conditions d'utilisation</a> de MON DEF.</span>
+          </label>
+          <button type="submit" class="btn-primary-full">Créer mon compte MON DEF</button>
+        </form>
+
+        <!-- Formulaire Connexion -->
+        <form id="form-login" class="auth-form hidden" autocomplete="off">
+          <div class="form-group">
+            <label>E-mail ou Téléphone</label>
+            <input type="text" id="login-email" placeholder="Votre e-mail ou identifiant" required autocomplete="off" autocapitalize="none" />
+          </div>
+          <div class="form-group">
+            <label>Mot de passe</label>
+            <div class="pw-wrap">
+              <input type="password" id="login-password" placeholder="Votre mot de passe" required autocomplete="current-password" />
+              <button type="button" class="pw-toggle" data-pw="login-password" aria-label="Afficher le mot de passe" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg></button>
+            </div>
+          </div>
+          <button type="button" id="btn-forgot" class="btn-text-link" onclick="showAuthForm('reset')">Mot de passe oublié ?</button>
+          <button type="submit" class="btn-primary-full">Se connecter à MON DEF</button>
+        </form>
+
+        <!-- Formulaire Mot de passe oublié -->
+        <form id="form-reset" class="auth-form hidden" autocomplete="off">
+          <p class="form-hint">Mot de passe oublié ? Donne ton identifiant et la ville de ton inscription, puis choisis un nouveau mot de passe.</p>
+          <div class="form-group">
+            <label>E-mail ou Téléphone du compte</label>
+            <input type="text" id="reset-email" placeholder="Votre e-mail ou identifiant" required autocomplete="off" autocapitalize="none" />
+          </div>
+          <div class="form-group reset-local-only">
+            <label>Ville donnée à l'inscription</label>
+            <input type="text" id="reset-city" placeholder="Ex : Bamako" required autocomplete="off" />
+          </div>
+          <div class="form-group reset-local-only">
+            <label>Nouveau mot de passe</label>
+            <div class="pw-wrap">
+              <input type="password" id="reset-password" placeholder="Minimum 8 caractères" required minlength="8" autocomplete="new-password" />
+              <button type="button" class="pw-toggle" data-pw="reset-password" aria-label="Afficher le mot de passe" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg></button>
+            </div>
+          </div>
+          <div class="form-group reset-local-only">
+            <label>Répéter le nouveau mot de passe</label>
+            <div class="pw-wrap">
+              <input type="password" id="reset-password2" placeholder="Même mot de passe" required minlength="8" autocomplete="new-password" />
+              <button type="button" class="pw-toggle" data-pw="reset-password2" aria-label="Afficher le mot de passe" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg></button>
+            </div>
+          </div>
+          <button type="submit" class="btn-primary-full">Changer mon mot de passe</button>
+          <button type="button" class="btn-text-link" onclick="showAuthForm('login')">← Retour à la connexion</button>
+        </form>
+
+        <!-- Formulaire Nouveau mot de passe (après le lien reçu par e-mail) -->
+        <form id="form-newpass" class="auth-form hidden" autocomplete="off">
+          <p class="form-hint">Choisis ton nouveau mot de passe.</p>
+          <div class="form-group">
+            <label>Nouveau mot de passe</label>
+            <div class="pw-wrap">
+              <input type="password" id="np-password" placeholder="Minimum 8 caractères" required minlength="8" autocomplete="new-password" />
+              <button type="button" class="pw-toggle" data-pw="np-password" aria-label="Afficher le mot de passe" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg></button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Répéter le nouveau mot de passe</label>
+            <div class="pw-wrap">
+              <input type="password" id="np-password2" placeholder="Même mot de passe" required minlength="8" autocomplete="new-password" />
+              <button type="button" class="pw-toggle" data-pw="np-password2" aria-label="Afficher le mot de passe" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg></button>
+            </div>
+          </div>
+          <button type="submit" class="btn-primary-full">Enregistrer mon nouveau mot de passe</button>
+        </form>
+
+        <div id="captcha-box" class="captcha-box hidden"><div id="captcha-widget"></div></div>
+
+        <div class="auth-theme"><span class="auth-theme-label">Apparence</span>
+          <div class="theme-picker compact" role="group" aria-label="Apparence du site">
+            <button type="button" class="theme-opt" data-theme-opt="emerald" aria-pressed="true"><span class="theme-sw sw-emerald"></span><span class="theme-lbl">Émeraude</span></button>
+            <button type="button" class="theme-opt" data-theme-opt="ocean" aria-pressed="false"><span class="theme-sw sw-ocean"></span><span class="theme-lbl">Océan</span></button>
+            <button type="button" class="theme-opt" data-theme-opt="night" aria-pressed="false"><span class="theme-sw sw-night"></span><span class="theme-lbl">Nuit</span></button>
+          </div>
+        </div>
+        <div class="auth-legal"><a href="#" onclick="openTerms(event)">Conditions d'utilisation</a></div>
+      </div>
+    </div>
+    <a href="#decouvrir" class="scroll-hint" aria-label="Découvrir MON DEF"><span>Découvre MON DEF</span><span class="scroll-hint-arrow" aria-hidden="true"></span></a>
+
+    <!-- ==================== PAGE D'ACCUEIL QUI DÉFILE (v49) ==================== -->
+    <div class="landing" id="decouvrir">
+      <section class="landing-section">
+        <p class="landing-kicker reveal">Deux options, bien séparées</p>
+        <h2 class="landing-title reveal">Choisis ton DEF, on range tout pour toi</h2>
+        <div class="option-cards">
+          <article class="option-card reveal">
+            <span class="option-tag">Sans arabe</span>
+            <h3>DEF Classique</h3>
+            <p>Le DEF en français. Tes annales sont classées par matière et par année.</p>
+            <ul class="chip-list">
+              <li>Dictée et Questions</li><li>Rédaction</li><li>ECM</li><li>Histoire-Géographie</li><li>Anglais</li><li>Physique-Chimie</li><li>Sciences naturelles</li>
+            </ul>
+          </article>
+          <article class="option-card option-card-gold reveal">
+            <span class="option-tag">Avec l'arabe</span>
+            <h3>DEF Franco-Arabe</h3>
+            <p>Le DEF des écoles franco-arabes, avec la langue arabe et l'éducation islamique.</p>
+            <ul class="chip-list">
+              <li>Langue arabe</li><li>Éducation islamique</li><li>Français</li><li>Dictée et Questions</li><li>Rédaction</li><li>Mathématiques</li><li>Histoire-Géographie</li><li>Physique-Chimie</li><li>Sciences naturelles</li>
+            </ul>
+          </article>
+        </div>
+      </section>
+
+      <section class="landing-section">
+        <p class="landing-kicker reveal">En trois étapes</p>
+        <h2 class="landing-title reveal">Comment ça marche</h2>
+        <ol class="steps-row">
+          <li class="step-card reveal"><span class="step-num">1</span><h3>Crée ton compte</h3><p>Avec ton e-mail, ton téléphone ou ton compte Google.</p></li>
+          <li class="step-card reveal"><span class="step-num">2</span><h3>Choisis ton option</h3><p>Classique ou Franco-Arabe : tu ne vois que ce qui te concerne.</p></li>
+          <li class="step-card reveal"><span class="step-num">3</span><h3>Révise</h3><p>Ouvre les sujets en PDF sur ton téléphone, matière par matière.</p></li>
+        </ol>
+      </section>
+
+      <section class="landing-section">
+        <div class="number-band reveal">
+          <div><strong data-count="2">2</strong><span>options du DEF</span></div>
+          <div><strong data-count="11">11</strong><span>matières</span></div>
+          <div><strong>1986</strong><span>premières annales</span></div>
+        </div>
+      </section>
+
+      <section class="landing-section landing-cta reveal">
+        <h2 class="landing-title">Prêt à réviser ?</h2>
+        <p>L'inscription est gratuite et prend une minute.</p>
+        <button type="button" class="btn-primary-full landing-cta-btn" data-scroll-signup>Créer mon compte</button>
+      </section>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE CONDITIONS D'UTILISATION ==================== -->
+  <div id="terms-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="terms-title">
+    <div class="modal-card modal-lg terms-card">
+      <div class="modal-header">
+        <h3 id="terms-title">Conditions d'utilisation</h3>
+        <button id="terms-close" class="modal-close" type="button" aria-label="Fermer" onclick="closeModal('terms-modal')">&times;</button>
+      </div>
+      <p class="terms-version">MON DEF — version du 17 décembre 2026</p>
+      <div id="terms-gate-note" class="terms-gate-note hidden">Nos conditions d'utilisation ont été mises à jour ou n'ont pas encore été acceptées pour ce compte. Lisez-les, puis acceptez pour continuer.</div>
+      <div class="terms-body" id="terms-body" tabindex="0">
+        <div class="terms-summary">
+          <strong>En bref</strong>
+          <ul>
+            <li>Créer un compte est gratuit et obligatoire pour consulter les sujets.</li>
+            <li><span data-promo="on">Les corrigés sont ouverts gratuitement pour tous jusqu'au 31 décembre 2026, puis réservés au Pass Annuel : 500 FCFA pour 12 mois.</span><span data-promo="off" hidden>Les corrigés sont réservés au Pass Annuel : 500 FCFA pour 12 mois.</span></li>
+            <li>Nous ne vendons pas vos données personnelles.</li>
+            <li>Les contenus sont protégés : pas de revente, pas de partage de compte.</li>
+          </ul>
+        </div>
+
+        <h4>Article 1 — Objet</h4>
+        <p>MON DEF est un site de révision qui rassemble des sujets du DEF malien classés par option, ainsi que des exercices, devoirs, cours et sujets rédigés par MON DEF. Il s'adresse aux élèves, aux candidats et aux enseignants. Créer un compte, consulter des sujets ou acheter le Pass Annuel vaut acceptation des présentes conditions.</p>
+
+        <h4>Article 2 — Compte</h4>
+        <ul>
+          <li>L'inscription est gratuite et obligatoire pour accéder aux sujets.</li>
+          <li>Les informations données (nom, option, ville, école, e-mail ou téléphone) doivent être exactes et à jour.</li>
+          <li>Le compte est personnel : un compte par élève, sans prêt ni partage. Vous êtes responsable de votre mot de passe et de tout ce qui est fait avec votre compte.</li>
+          <li>Un élève mineur utilise MON DEF avec l'accord de ses parents ou de son tuteur, en particulier pour tout paiement.</li>
+        </ul>
+
+        <h4>Article 3 — Contenus</h4>
+        <ul>
+          <li>Les sujets d'examen sont des documents d'examen mis à disposition pour la révision. MON DEF ne garantit pas qu'ils soient complets ni exempts d'erreurs de numérisation.</li>
+          <li>Les « DEF blancs » et les « sujets d'entraînement » sont rédigés par MON DEF. Ce ne sont pas des sujets officiels et ils n'annoncent pas les sujets d'une session.</li>
+          <li>Les corrigés rédigés par MON DEF sont des propositions de correction, et non des corrigés officiels. Le barème officiel peut différer. Signalez-nous toute erreur et vérifiez avec votre professeur en cas de doute.</li>
+          <li>Les contenus peuvent être ajoutés, modifiés ou retirés sans préavis. MON DEF ne garantit pas la réussite à l'examen.</li>
+        </ul>
+
+        <h4>Article 4 — Pass Annuel et paiement</h4>
+        <ul>
+          <li><span data-promo="on">Jusqu'au 31 décembre 2026 (fin de journée, heure du Mali), les corrigés sont ouverts gratuitement pour tous les comptes. Ensuite, les corrigés se verrouillent jusqu'à l'activation du Pass Annuel.</span><span data-promo="off" hidden>Les corrigés sont réservés aux comptes qui ont un Pass Annuel actif.</span> Le Pass Annuel payé commence à son activation : les jours gratuits restants ne s'y ajoutent pas.</li>
+          <li>Le Pass Annuel coûte 500 FCFA et reste valable 12 mois à partir de son activation, sur tous les appareils où vous êtes connecté à votre compte.</li>
+          <li>Il donne accès aux corrigés et aux exercices corrigés disponibles sur MON DEF, y compris ceux ajoutés pendant les 12 mois.</li>
+          <li>Le paiement se fait par Mobile Money (Orange Money, Wave) ou par carte, selon les moyens proposés dans l'application. Les frais éventuels de l'opérateur restent à votre charge.</li>
+          <li>Le Pass est personnel et ne peut pas être transféré. Le prix peut changer, sans effet sur les Pass déjà payés.</li>
+        </ul>
+
+        <h4>Article 5 — Remboursement</h4>
+        <p>Le Pass donne accès à un contenu numérique, immédiatement après le paiement : il n'est donc en principe pas remboursable. Un remboursement ou une activation est cependant accordé dans les cas suivants : double paiement, paiement débité sans activation du Pass, ou accès impossible à cause d'un problème technique de MON DEF que nous ne parvenons pas à résoudre. Pour cela, écrivez-nous avec la référence de la transaction.</p>
+
+        <h4>Article 6 — Règles d'utilisation</h4>
+        <p>Il est interdit de :</p>
+        <ul>
+          <li>partager, revendre ou diffuser les corrigés ou les contenus de MON DEF (copies, captures d'écran, envoi en masse sur WhatsApp, Telegram ou les réseaux sociaux) ;</li>
+          <li>prêter ou partager son compte ;</li>
+          <li>chercher à accéder à des contenus non payés, ou à l'espace d'administration ;</li>
+          <li>copier le site avec des outils automatiques ;</li>
+          <li>publier des contenus illégaux, injurieux ou trompeurs.</li>
+        </ul>
+
+        <h4>Article 7 — Propriété intellectuelle</h4>
+        <p>Les textes, corrigés, sujets rédigés, l'organisation du site, son logo et son design sont la propriété de MON DEF, ou utilisés avec l'accord de leurs auteurs. Vous disposez d'un droit d'usage personnel pour réviser, non exclusif et non transférable. Les sujets officiels restent la propriété de leurs titulaires. Si vous êtes titulaire de droits et pensez qu'un contenu doit être retiré, écrivez-nous : nous le retirons rapidement.</p>
+
+        <h4>Article 8 — Données personnelles</h4>
+        <ul>
+          <li><strong>Données collectées :</strong> nom, option, ville, école, e-mail ou téléphone, mot de passe, favoris et sujets révisés, informations de paiement (opérateur, numéro Mobile Money, référence de transaction), date d'acceptation des conditions, date de ta dernière visite sur le site (visible seulement par l'administration).</li>
+          <li><strong>Pourquoi :</strong> créer et gérer votre compte, donner accès aux contenus, traiter les paiements, répondre à vos demandes, et améliorer le site.</li>
+          <li><strong>Partage :</strong> nous ne vendons pas vos données et n'affichons pas de publicité ciblée. Elles ne sont communiquées qu'à l'opérateur de paiement pour traiter votre paiement, à notre hébergeur, ou aux autorités lorsque la loi l'exige.</li>
+          <li><strong>Durée :</strong> tant que votre compte est actif, puis pendant la durée de conservation exigée par la loi pour les paiements.</li>
+          <li><strong>Vos droits :</strong> accès, rectification, suppression et opposition, sur simple demande.</li>
+          <li><strong>Cadre légal :</strong> loi n° 2013-015 du 21 mai 2013 portant protection des données à caractère personnel en République du Mali, modifiée en 2017. Vous pouvez vous adresser à l'Autorité de protection des données à caractère personnel (APDP).</li>
+        </ul>
+
+        <h4>Article 9 — Disponibilité et responsabilité</h4>
+        <p>Nous faisons le nécessaire pour que MON DEF reste accessible, sans pouvoir le garantir en permanence (maintenance, coupures de réseau ou d'électricité, incidents chez les opérateurs). MON DEF n'est pas responsable de votre résultat à l'examen, ni des dommages indirects. Rien dans ces conditions n'exclut une responsabilité que la loi ne permet pas d'exclure.</p>
+
+        <h4>Article 10 — Suspension et suppression du compte</h4>
+        <p>Vous pouvez demander la suppression de votre compte à tout moment. MON DEF peut suspendre ou fermer un compte en cas de non-respect de ces conditions, de fraude ou de partage de compte. Dans ce cas, le Pass n'est pas remboursé.</p>
+
+        <h4>Article 11 — Modification des conditions</h4>
+        <p>MON DEF peut modifier ces conditions. La version et la date figurent en haut de cette page. En cas de changement important, une nouvelle acceptation vous est demandée à votre prochaine connexion.</p>
+
+        <h4>Article 12 — Droit applicable et litiges</h4>
+        <p>Ces conditions sont régies par le droit malien. En cas de désaccord, nous cherchons d'abord une solution à l'amiable. À défaut, les tribunaux compétents de Bamako sont saisis.</p>
+
+        <h4>Article 13 — Contact</h4>
+        <p id="terms-contact"></p>
+      </div>
+      <div id="terms-gate-bar" class="terms-gate-bar hidden">
+        <button type="button" class="btn-outline-sm" onclick="declineTerms()">Je refuse et je me déconnecte</button>
+        <button type="button" class="btn-primary-full" id="terms-accept-btn" onclick="acceptTerms()">J'accepte et je continue</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modale Sélecteur de compte Google -->
+  <div id="google-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3>Choisir un compte Google</h3>
+        <button class="modal-close" onclick="closeModal('google-modal')">&times;</button>
+      </div>
+      <p class="modal-sub">Connexion rapide sécurisée vers <strong>MON DEF</strong></p>
+      <p class="terms-note">En continuant, vous acceptez les <a href="#" onclick="openTerms(event)">conditions d'utilisation</a>.</p>
+      <div class="google-accounts-list">
+        <button type="button" class="google-account-item" onclick="loginWithGoogleAccount('Moussa Keïta', 'moussa.keita@gmail.com', 'CLASSIQUE', 'Bamako')">
+          <div class="g-avatar">MK</div>
+          <div>
+            <strong>Moussa Keïta</strong>
+            <span>moussa.keita@gmail.com • Option Classique</span>
+          </div>
+        </button>
+        <button type="button" class="google-account-item" onclick="loginWithGoogleAccount('Fatoumata Coulibaly', 'fatou.coulibaly@gmail.com', 'CLASSIQUE', 'Sikasso')">
+          <div class="g-avatar" style="background:#d97706;">FC</div>
+          <div>
+            <strong>Fatoumata Coulibaly</strong>
+            <span>fatou.coulibaly@gmail.com • Option Classique</span>
+          </div>
+        </button>
+        <button type="button" class="google-account-item" onclick="loginWithGoogleAccount('Ibrahim Diallo', 'ibrahim.diallo@gmail.com', 'FRANCO-ARABE', 'Ségou')">
+          <div class="g-avatar" style="background:#0284c7;">ID</div>
+          <div>
+            <strong>Ibrahim Diallo</strong>
+            <span>ibrahim.diallo@gmail.com • Option Franco-Arabe</span>
+          </div>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== APPLICATION PRINCIPALE ==================== -->
+  <div id="app-shell" class="app-shell hidden">
+    <div class="announce-bar" role="region" aria-label="Annonce" hidden><div class="announce-track"></div><button type="button" class="announce-close" aria-label="Fermer l'annonce" onclick="closeAnnonce()">×</button></div>
+    <!-- Barre de navigation -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="topbar-left">
+          <button type="button" id="menu-toggle" class="menu-toggle" aria-label="Ouvrir le menu" aria-expanded="false" aria-controls="student-nav" onclick="toggleDrawer()">
+            <span class="menu-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span id="menu-dot" class="menu-dot hidden" aria-hidden="true"></span>
+          </button>
+          <div class="brand-group" onclick="switchMainView('catalog')">
+            <div class="logo-mark">MD</div>
+            <div>
+              <span class="brand-title">MON DEF</span>
+              <span class="brand-tag">Mali • Édition 2026</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-overlay" id="drawer-overlay" onclick="closeDrawer()"></div>
+
+        <nav class="main-nav" id="student-nav" aria-label="Menu principal">
+          <div class="drawer-head">
+            <div class="drawer-person">
+              <span id="drawer-avatar" class="avatar-circle">EL</span>
+              <div>
+                <strong id="drawer-name">Élève</strong>
+                <small id="drawer-meta">Option Classique</small>
+              </div>
+            </div>
+            <button type="button" class="drawer-close" aria-label="Fermer le menu" onclick="closeDrawer()">✕</button>
+          </div>
+          <p class="drawer-label">Sujets du DEF</p>
+          <button class="nav-btn active" data-view="catalog" onclick="switchMainView('catalog')">
+            <svg class="ico" aria-hidden="true"><use href="#i-book"/></svg>Annales du DEF
+          </button>
+          <button class="nav-btn" data-view="photos" onclick="switchMainView('photos')">
+            <svg class="ico" aria-hidden="true"><use href="#i-camera"/></svg>Sujets en photo
+          </button>
+          <button class="nav-btn" data-view="exercises" onclick="switchMainView('exercises')">
+            <svg class="ico" aria-hidden="true"><use href="#i-pen"/></svg>Exercices
+          </button>
+          <p class="drawer-label">Réviser</p>
+          <button class="nav-btn" data-view="homeworks" onclick="switchMainView('homeworks')">
+            <svg class="ico" aria-hidden="true"><use href="#i-clipboard"/></svg>Devoirs
+          </button>
+          <button class="nav-btn" data-view="courses" onclick="switchMainView('courses')">
+            <svg class="ico" aria-hidden="true"><use href="#i-book-open"/></svg>Cours
+          </button>
+          <button class="nav-btn" data-view="terms" onclick="switchMainView('terms')">
+            <svg class="ico" aria-hidden="true"><use href="#i-calendar"/></svg>Trimestre
+          </button>
+          <button class="nav-btn" data-view="favorites" onclick="switchMainView('favorites')">
+            <svg class="ico" aria-hidden="true"><use href="#i-star"/></svg>Mes Révisions (<span id="fav-count">0</span>)
+          </button>
+          <p class="drawer-label" id="drawer-label-space">Mon espace</p>
+          <button class="nav-btn" id="nav-parcours" data-view="parcours" onclick="switchMainView('parcours')">
+            <svg class="ico" aria-hidden="true"><use href="#i-compass"/></svg>Mon parcours
+          </button>
+          <button class="nav-btn hidden" id="nav-messages" data-view="messages" onclick="switchMainView('messages')">
+            <svg class="ico" aria-hidden="true"><use href="#i-mail"/></svg>Messagerie<span id="msg-badge" class="msg-badge hidden" aria-label="messages non lus">0</span>
+          </button>
+          <button class="nav-btn admin-only hidden" data-view="admin" onclick="switchMainView('admin')">
+            <svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>Tableau de Bord Admin<span id="admin-nav-badge" class="msg-badge hidden" aria-label="à traiter">0</span>
+          </button>
+          <div class="drawer-foot">
+            <p class="drawer-theme-label">Apparence</p>
+            <div class="theme-picker" role="group" aria-label="Apparence du site">
+              <button type="button" class="theme-opt" data-theme-opt="emerald" aria-pressed="true"><span class="theme-sw sw-emerald"></span><span class="theme-lbl">Émeraude</span></button>
+              <button type="button" class="theme-opt" data-theme-opt="ocean" aria-pressed="false"><span class="theme-sw sw-ocean"></span><span class="theme-lbl">Océan</span></button>
+              <button type="button" class="theme-opt" data-theme-opt="night" aria-pressed="false"><span class="theme-sw sw-night"></span><span class="theme-lbl">Nuit</span></button>
+            </div>
+            <button type="button" id="drawer-pass-btn" class="btn-gold-sm" onclick="closeDrawer(false); openModal('payment-modal')">
+              <svg class="ico" aria-hidden="true"><use href="#i-crown"/></svg>Pass Annuel • 500 FCFA
+            </button>
+            <span id="drawer-pass-badge" class="badge-pass hidden">✅ Pass Annuel Actif</span>
+            <button type="button" class="drawer-logout" onclick="closeDrawer(false); logoutUser()"><svg class="ico" aria-hidden="true"><use href="#i-logout"/></svg>Se déconnecter</button>
+          </div>
+        </nav>
+
+        <div class="user-controls">
+          <button id="btn-upgrade-banner" class="btn-gold-sm" onclick="openModal('payment-modal')" aria-label="Pass Annuel, 500 FCFA">
+            <svg class="ico" aria-hidden="true"><use href="#i-crown"/></svg><span class="pass-full">Pass Annuel • 500 FCFA</span><span class="pass-short">Pass</span>
+          </button>
+          <span id="badge-pass-active" class="badge-pass hidden">✅ Pass Annuel Actif</span>
+
+          <div class="user-menu-wrapper">
+            <button id="user-profile-btn" class="user-pill" onclick="toggleUserDropdown()">
+              <span id="user-avatar-initials" class="avatar-circle">EL</span>
+              <span id="user-display-name">Élève</span>
+              <span>▾</span>
+            </button>
+            <div id="user-dropdown" class="dropdown-menu hidden">
+              <div class="dropdown-header">
+                <strong id="dd-name">Utilisateur</strong>
+                <small id="dd-meta">Option Classique</small>
+              </div>
+              <div class="dropdown-theme"><span class="dropdown-theme-label">Apparence</span>
+                <div class="theme-picker" role="group" aria-label="Apparence du site">
+                  <button type="button" class="theme-opt" data-theme-opt="emerald" aria-pressed="true"><span class="theme-sw sw-emerald"></span><span class="theme-lbl">Émeraude</span></button>
+                  <button type="button" class="theme-opt" data-theme-opt="ocean" aria-pressed="false"><span class="theme-sw sw-ocean"></span><span class="theme-lbl">Océan</span></button>
+                  <button type="button" class="theme-opt" data-theme-opt="night" aria-pressed="false"><span class="theme-sw sw-night"></span><span class="theme-lbl">Nuit</span></button>
+                </div>
+              </div>
+              <button type="button" id="btn-toggle-pass-demo" onclick="toggleDemoPass()">
+                🔄 Basculer Statut Pass (Test)
+              </button>
+              <button type="button" class="text-danger" onclick="logoutUser()">
+                <svg class="ico" aria-hidden="true"><use href="#i-logout"/></svg>Se déconnecter
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- ==================== VUE 1 : ANNALES DU DEF ==================== -->
+    <main id="view-catalog" class="container main-section">
+      <section class="hero-banner hero-catalog">
+        <div>
+          <span class="pill-gold">Sujets du DEF malien</span>
+          <h2>Tous les sujets du DEF malien</h2>
+          <p class="hero-promo">Retrouve les sujets de chaque option et de chaque matière : chacun s'ouvre directement en PDF sur ton téléphone. Débloque les corrigés pendant 1 an pour seulement <strong>500 FCFA</strong>.</p>
+        </div>
+        <div class="progress-card">
+          <div class="progress-head">
+            <span>Progression de révision</span>
+            <strong id="progress-percent">0%</strong>
+          </div>
+          <div class="progress-bar-bg">
+            <div id="progress-bar-fill" class="progress-bar-fill" style="width:0%"></div>
+          </div>
+          <small id="progress-detail">0 sujet terminé sur 0</small>
+        </div>
+      </section>
+
+      <!-- Recherche (toutes options) -->
+      <section class="filters-panel fp-home">
+        <div class="search-box">
+          <span aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg></span>
+          <input type="text" id="search-input" placeholder="Rechercher un sujet, un thème (ex: Comptabilité, Probabilités, Dissertation...)" oninput="renderCatalog()" />
+        </div>
+        <select id="filter-serie" class="hidden" aria-hidden="true" tabindex="-1" onchange="renderCatalog()">
+          <option value="CLASSIQUE">DEF Classique (sans arabe)</option>
+          <option value="FRANCO-ARABE">DEF Franco-Arabe (avec l'arabe)</option>
+        </select>
+        <select id="filter-subject" class="hidden" aria-hidden="true" tabindex="-1" onchange="renderCatalog()">
+          <option value="ALL">Toutes les matières</option>
+        </select>
+      </section>
+
+      <!-- Options -->
+      <div class="serie-pills" id="catalog-serie-pills">
+        <button class="serie-pill active" data-serie="CLASSIQUE" onclick="quickSelectSerie('CLASSIQUE')">DEF Classique</button>
+        <button class="serie-pill" data-serie="FRANCO-ARABE" onclick="quickSelectSerie('FRANCO-ARABE')">DEF Franco-Arabe</button>
+      </div>
+
+      <!-- Option → matières → sujets (v37) -->
+      <div id="home-matieres"></div>
+
+      <!-- Résultats de recherche -->
+      <p id="catalog-count" class="result-count hidden"></p>
+      <div id="subjects-grid" class="cards-grid"></div>
+      <div id="catalog-more" class="load-more"></div>
+    </main>
+
+    <!-- ==================== VUE 2 : RUBRIQUE EXERCICES PAR SÉRIE & MATIÈRE ==================== -->
+    <main id="view-exercises" class="container main-section hidden">
+      <section class="hero-banner exercises-hero">
+        <div>
+          <span class="pill-gold">Rubrique Exercices • Entraînement par chapitre</span>
+          <h2>Exercices par Option et par Chapitre</h2>
+          <p>Fiches d'exercices et problèmes, classées par option et par matière : <strong>DEF Classique et DEF Franco-Arabe</strong>.</p>
+        </div>
+      </section>
+
+      <!-- Espace de travail de l'élève -->
+      <section class="work-intro" id="work-intro">
+        <div>
+          <h3>🧑‍🎓 Espace de travail</h3>
+          <p>Choisis un exercice et appuie sur <strong>✍️ Travailler</strong> : le chronomètre se règle sur le coefficient de la matière, tu écris ta copie, puis tu ouvres le corrigé à la fin.</p>
+        </div>
+        <div id="work-history" class="work-history"></div>
+      </section>
+
+      <!-- Sélecteur de Option pour Exercices -->
+      <div class="exercise-controls">
+        <div class="serie-selector-group" id="ex-serie-buttons">
+          <button class="ex-serie-btn active" data-serie="CLASSIQUE" onclick="selectExerciseSerie('CLASSIQUE')">DEF Classique</button>
+          <button class="ex-serie-btn" data-serie="FRANCO-ARABE" onclick="selectExerciseSerie('FRANCO-ARABE')">DEF Franco-Arabe</button>
+        </div>
+
+        <div class="subject-filter-row" id="ex-kind-pills"></div>
+        <div class="subject-filter-row" id="ex-subject-pills"></div>
+      </div>
+
+      <div id="exercises-grid" class="cards-grid"></div>
+      <div id="exercises-more" class="load-more"></div>
+    </main>
+
+    <!-- ==================== VUE : RUBRIQUE SUJETS EN PHOTO ==================== -->
+    <main id="view-photos" class="container main-section hidden">
+      <section class="hero-banner exercises-hero">
+        <div>
+          <span class="pill-gold">Rubrique Sujets en photo • Épreuves du DEF</span>
+          <h2>Sujets du DEF en Photo, par Option</h2>
+          <p>Des épreuves du DEF prises en photo, réunies dans un seul PDF par sujet et classées par option et par matière : <strong>DEF Classique et DEF Franco-Arabe</strong>. Appuie sur « Énoncé » : le PDF s'ouvre directement sur ton téléphone.</p>
+        </div>
+      </section>
+
+      <!-- Espace de travail de l'élève -->
+      <section class="work-intro" id="ph-work-intro">
+        <div>
+          <h3>🧑‍🎓 Espace de travail</h3>
+          <p>Choisis un sujet et appuie sur <strong>✍️ Travailler</strong> : le chronomètre se règle sur le coefficient de la matière, tu écris ta copie, puis tu ouvres le corrigé à la fin.</p>
+        </div>
+        <div id="ph-history" class="work-history"></div>
+      </section>
+
+      <div class="exercise-controls">
+        <div class="serie-selector-group" id="ph-serie-buttons"></div>
+        <div class="subject-filter-row" id="ph-subject-pills"></div>
+      </div>
+
+      <div id="ph-grid" class="cards-grid"></div>
+      <div id="ph-more" class="load-more"></div>
+    </main>
+
+    <!-- ==================== VUE : RUBRIQUE DEVOIRS ==================== -->
+    <main id="view-homeworks" class="container main-section hidden">
+      <section class="hero-banner exercises-hero">
+        <div>
+          <span class="pill-gold">Rubrique Devoirs • Devoirs de classe</span>
+          <h2>Devoirs par Option et par Matière</h2>
+          <p>Devoirs de classe à faire chez toi ou en temps limité, classés par option : <strong>DEF Classique et DEF Franco-Arabe</strong>.</p>
+        </div>
+      </section>
+
+      <!-- Espace de travail de l'élève -->
+      <section class="work-intro" id="hw-work-intro">
+        <div>
+          <h3>🧑‍🎓 Espace de travail</h3>
+          <p>Choisis un devoir et appuie sur <strong>✍️ Travailler</strong> : le chronomètre se règle sur le coefficient de la matière, tu écris ta copie, puis tu ouvres le corrigé à la fin.</p>
+        </div>
+        <div id="hw-history" class="work-history"></div>
+      </section>
+
+      <div class="exercise-controls">
+        <div class="serie-selector-group" id="hw-serie-buttons"></div>
+        <div class="subject-filter-row" id="hw-subject-pills"></div>
+      </div>
+
+      <div id="hw-grid" class="cards-grid"></div>
+      <div id="hw-more" class="load-more"></div>
+    </main>
+
+    <!-- ==================== VUE : RUBRIQUE COURS ==================== -->
+    <main id="view-courses" class="container main-section hidden">
+      <section class="hero-banner exercises-hero">
+        <div>
+          <span class="pill-gold">Rubrique Cours • Leçons par matière</span>
+          <h2>Cours par Option et par Matière</h2>
+          <p>Les leçons à lire avant de t'exercer, classées par option : <strong>DEF Classique et DEF Franco-Arabe</strong>. Les cours sont en accès libre.</p>
+        </div>
+      </section>
+
+      <div class="exercise-controls">
+        <div class="serie-selector-group" id="co-serie-buttons"></div>
+        <div class="subject-filter-row" id="co-subject-pills"></div>
+      </div>
+
+      <div id="co-grid" class="cards-grid"></div>
+      <div id="co-more" class="load-more"></div>
+    </main>
+
+    <!-- ==================== VUE : RUBRIQUE TRIMESTRE ==================== -->
+    <main id="view-terms" class="container main-section hidden">
+      <section class="hero-banner exercises-hero">
+        <div>
+          <span class="pill-gold">Rubrique Trimestre • Sujets de composition</span>
+          <h2>Sujets de Trimestre par Option</h2>
+          <p>Les sujets du 1er, du 2e et du 3e trimestre, classés par option et par matière : <strong>DEF Classique et DEF Franco-Arabe</strong>.</p>
+        </div>
+      </section>
+
+      <!-- Espace de travail de l'élève -->
+      <section class="work-intro" id="tr-work-intro">
+        <div>
+          <h3>🧑‍🎓 Espace de travail</h3>
+          <p>Choisis un sujet et appuie sur <strong>✍️ Travailler</strong> : le chronomètre se règle sur le coefficient de la matière, comme le jour de la composition.</p>
+        </div>
+        <div id="tr-history" class="work-history"></div>
+      </section>
+
+      <div class="exercise-controls">
+        <div class="serie-selector-group" id="tr-serie-buttons"></div>
+        <div class="subject-filter-row" id="tr-term-pills"></div>
+        <div class="subject-filter-row" id="tr-subject-pills"></div>
+      </div>
+
+      <div id="tr-grid" class="cards-grid"></div>
+      <div id="tr-more" class="load-more"></div>
+    </main>
+
+    <!-- ==================== VUE 3 : FAVORIS & RÉVISIONS ==================== -->
+    <main id="view-favorites" class="container main-section hidden">
+      <div class="section-header-row">
+        <div>
+          <h2>⭐ Mes Sujets Favoris & Révisés</h2>
+          <p>Retrouve ici tous les sujets et exercices que tu as sauvegardés ou terminés.</p>
+        </div>
+      </div>
+      <div id="favorites-grid" class="cards-grid"></div>
+    </main>
+
+    <!-- ==================== VUE : MON PARCOURS (progression, conseils, planning) ==================== -->
+    <main id="view-parcours" class="container main-section hidden">
+      <div class="section-header-row">
+        <div>
+          <h2>Mon parcours</h2>
+          <p id="mp-sub">Ta progression, tes conseils et ton planning.</p>
+        </div>
+      </div>
+      <div class="mp-tabs" role="tablist" aria-label="Mon parcours">
+        <button type="button" role="tab" class="mp-tab active" data-mp="home" aria-selected="true" onclick="mpTab('home')">Ma progression</button>
+        <button type="button" role="tab" class="mp-tab" data-mp="method" aria-selected="false" onclick="mpTab('method')">Méthode</button>
+        <button type="button" role="tab" class="mp-tab" data-mp="plan" aria-selected="false" onclick="mpTab('plan')">Planning</button>
+      </div>
+      <div id="mp-pane-home" class="mp-pane" role="tabpanel"></div>
+      <div id="mp-pane-method" class="mp-pane hidden" role="tabpanel"></div>
+      <div id="mp-pane-plan" class="mp-pane hidden" role="tabpanel"></div>
+    </main>
+
+    <!-- ==================== VUE : MESSAGERIE (mode serveur) ==================== -->
+    <main id="view-messages" class="container main-section hidden">
+      <div class="section-header-row">
+        <div>
+          <h2>✉️ Messagerie</h2>
+          <p>MON DEF t'informe ici : paiement reçu, Pass activé, réponse de l'administration. Tu peux aussi écrire à l'administration.</p>
+        </div>
+      </div>
+      <form id="msg-compose" class="msg-compose" onsubmit="sbStudentSendMessage(event)">
+        <label for="msg-text" class="field-label">✍️ Écrire à l'administration</label>
+        <textarea id="msg-text" maxlength="1000" rows="3" placeholder="Ta question ou ton problème : paiement, Pass, compte, sujet…" required></textarea>
+        <div class="msg-compose-row">
+          <span id="msg-count" class="msg-count">0 / 1000</span>
+          <button type="submit" id="msg-send" class="msg-send">Envoyer</button>
+        </div>
+      </form>
+      <div id="messages-list" class="msg-list"></div>
+    </main>
+
+    <!-- Alerte « nouveau message » -->
+    <button type="button" id="msg-toast" class="msg-toast hidden" onclick="sbOpenMessagesFromToast()"></button>
+    <button type="button" id="admin-toast" class="msg-toast hidden" onclick="sbAdminToastGo()"></button>
+
+    <!-- ==================== VUE 4 : TABLEAU DE BORD ADMINISTRATEUR EXCLUSIF ==================== -->
+    <main id="view-admin" class="container main-section hidden">
+      <div class="admin-banner">
+        <div>
+          <span class="pill-gold">Espace administration</span>
+          <h2>Tableau de Bord Général — MON DEF</h2>
+          <p class="admin-banner-text">Suivi des élèves inscrits, des Pass Annuels (500 FCFA/an), des paiements et des contenus publiés.</p>
+        </div>
+        <div class="admin-actions-top">
+          <button class="btn-gold-sm" onclick="exportStudentsCSV()">📥 Exporter Inscrits (CSV)</button>
+        </div>
+      </div>
+
+      <!-- KPIs -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <span class="kpi-label">Total Élèves Inscrits</span>
+          <strong class="kpi-value" id="kpi-total-students">0</strong>
+          <span class="kpi-trend" id="kpi-students-note">Comptes créés sur cet appareil</span>
+          <span class="kpi-online hidden" id="kpi-online"></span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Pass Annuels Actifs (500 F)</span>
+          <strong class="kpi-value" id="kpi-paid-students">0</strong>
+          <span class="kpi-trend positive" id="kpi-conversion">Taux : 0%</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Revenus Totaux Générés</span>
+          <strong class="kpi-value text-gold" id="kpi-revenue">0 FCFA</strong>
+          <span class="kpi-trend">Forfait unique 500 FCFA/an</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Sujets & Exercices en ligne</span>
+          <strong class="kpi-value" id="kpi-total-items">0</strong>
+          <span class="kpi-trend">Toutes options confondues</span>
+        </div>
+      </div>
+
+      <!-- Sous-onglets Admin -->
+      <div class="admin-subtabs">
+        <button class="admin-subtab hidden" id="admintab-todo" data-admintab="todo" onclick="switchAdminTab('todo')">🔔 À traiter<span id="todo-badge" class="msg-badge hidden">0</span></button>
+        <button class="admin-subtab hidden" id="admintab-chat" data-admintab="chat" onclick="switchAdminTab('chat')">💬 Discussions<span id="chat-badge" class="msg-badge hidden">0</span></button>
+        <button class="admin-subtab active" data-admintab="students" onclick="switchAdminTab('students')">👥 Base des Élèves Inscrits</button>
+        <button class="admin-subtab" data-admintab="analytics" onclick="switchAdminTab('analytics')">📊 Statistiques par Option & Paiements</button>
+        <button class="admin-subtab" data-admintab="content" onclick="switchAdminTab('content')">📝 Publier un Sujet / Exercice</button>
+        <button class="admin-subtab" data-admintab="transactions" onclick="switchAdminTab('transactions')">💳 Journal des Paiements (500 F)</button>
+      </div>
+
+      <!-- Onglet Admin : À traiter (mode serveur) -->
+      <div id="admin-tab-todo" class="admin-panel hidden">
+        <p id="admin-live" class="admin-live"></p>
+        <h3 class="admin-h">💳 Demandes de Pass en attente</h3>
+        <div id="admin-todo-list" class="todo-list"></div>
+        <h3 class="admin-h">💬 Messages des candidats</h3>
+        <div id="admin-todo-chats" class="todo-list"></div>
+      </div>
+
+      <!-- Onglet Admin : Discussions (mode serveur) -->
+      <div id="admin-tab-chat" class="admin-panel hidden">
+        <div id="admin-chat-list" class="chat-list"></div>
+        <div id="admin-chat-thread" class="chat-thread hidden"></div>
+      </div>
+
+      <!-- Onglet Admin 1 : Liste des inscrits -->
+      <div id="admin-tab-students" class="admin-panel">
+        <p id="admin-students-count" style="font-weight:700;margin:0 0 0.5rem;"></p>
+        <p class="admin-note admin-note-info">ℹ️ Pour l'instant, MON DEF enregistre chaque compte sur le téléphone où l'élève s'inscrit : cette liste montre les comptes créés sur cet appareil. Pour voir tous les inscrits, de tous les téléphones, il faut le serveur (projet PHP sur ton hébergement).</p>
+        <div class="table-toolbar">
+          <input type="text" id="admin-search-student" placeholder="Rechercher un élève par nom, e-mail, ville, école..." oninput="renderAdminStudents()" />
+          <select id="admin-filter-serie" onchange="renderAdminStudents()">
+            <option value="ALL">Toutes les options</option>
+            <option value="CLASSIQUE">DEF Classique (sans arabe)</option>
+            <option value="FRANCO-ARABE">DEF Franco-Arabe (avec l'arabe)</option>
+          </select>
+          <select id="admin-filter-pass" onchange="renderAdminStudents()">
+            <option value="ALL">Tous les statuts</option>
+            <option value="PAID">Pass Annuel Actif (500 F)</option>
+            <option value="FREE">Compte Gratuit</option>
+          </select>
+        </div>
+
+        <div class="table-responsive">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>Candidat</th>
+                <th>Option & Ville</th>
+                <th>Contact</th>
+                <th>Inscription</th>
+                <th>Statut Pass (500 F)</th>
+                <th>Actions Admin</th>
+              </tr>
+            </thead>
+            <tbody id="admin-students-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Onglet Admin 2 : Statistiques -->
+      <div id="admin-tab-analytics" class="admin-panel hidden">
+        <div class="analytics-grid">
+          <div class="chart-box">
+            <h3>Répartition des candidats par Option</h3>
+            <div id="chart-series-bars" class="bar-chart-list"></div>
+          </div>
+          <div class="chart-box">
+            <h3>Répartition par Opérateur Mobile Money</h3>
+            <div id="chart-operators-bars" class="bar-chart-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Onglet Admin 3 : Ajouter du contenu -->
+      <div id="admin-tab-content" class="admin-panel hidden">
+        <form id="admin-add-content-form" class="admin-form-grid">
+          <h3>Ajouter un sujet, un exercice, un devoir, un cours, un sujet de trimestre ou un sujet en photo</h3>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Catégorie</label>
+              <select id="new-item-category">
+                <option value="annale">Sujet du DEF (annale)</option>
+                <option value="exercise">Exercice d'Entraînement</option>
+                <option value="homework">Devoir</option>
+                <option value="course">Cours</option>
+                <option value="term">Sujet de Trimestre</option>
+                <option value="photo">Sujet du DEF en photo</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Option</label>
+              <select id="new-item-serie">
+                <option value="CLASSIQUE">DEF Classique (sans arabe)</option>
+                <option value="FRANCO-ARABE">DEF Franco-Arabe (avec l'arabe)</option>
+                <option value="COMMUN">Les deux options</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Matière</label>
+              <input type="text" id="new-item-subject" placeholder="Ex : Comptabilité" required />
+            </div>
+            <div class="form-group">
+              <label>Année / Niveau</label>
+              <input type="text" id="new-item-year" value="2026" required />
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Titre du sujet ou de l'exercice</label>
+            <input type="text" id="new-item-title" placeholder="Ex : Amortissements et provisions — Cas pratique" required />
+          </div>
+          <div class="form-group hidden" id="new-item-term-group">
+            <label for="new-item-term">Trimestre</label>
+            <select id="new-item-term">
+              <option value="1">1er trimestre</option>
+              <option value="2">2e trimestre</option>
+              <option value="3">3e trimestre</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="new-item-coef">Coefficient de la matière (facultatif)</label>
+            <input type="number" id="new-item-coef" min="1" max="8" step="1" placeholder="Ex : 3 — règle le chronomètre de l'élève" />
+          </div>
+          <div class="form-row file-row">
+            <div class="form-group">
+              <label for="new-item-file">Fichier du sujet : PDF, Word ou photo(s)</label>
+              <input type="file" id="new-item-file" accept=".pdf,.doc,.docx,image/*" multiple />
+            </div>
+            <div class="form-group">
+              <label for="new-item-file-solution">Fichier du corrigé (facultatif, réservé au Pass)</label>
+              <input type="file" id="new-item-file-solution" accept=".pdf,.doc,.docx,image/*" multiple />
+            </div>
+          </div>
+          <p class="form-hint" id="admin-files-hint">Jusqu'à 10 fichiers de 20 Mo chacun (plusieurs photos pour un sujet de plusieurs pages). Pour l'instant, MON DEF enregistre dans le navigateur de cet appareil : les fichiers ajoutés ne sont visibles que d'ici. Avec l'hébergement et la base de données, ils seront partagés avec tous les élèves.</p>
+          <div class="form-group">
+            <label>Ou écris l'énoncé ici (facultatif si tu envoies un fichier)</label>
+            <textarea id="new-item-statement" rows="4" placeholder="Rédigez l'énoncé détaillé ici..."></textarea>
+          </div>
+          <div class="form-group">
+            <label>Corrigé détaillé & Barème (facultatif)</label>
+            <textarea id="new-item-solution" rows="4" placeholder="Rédigez la correction complète étape par étape..."></textarea>
+          </div>
+          <button type="submit" class="btn-primary-full">Publier immédiatement sur MON DEF</button>
+        </form>
+        <div class="lot-box" id="lot-box">
+          <h3>📦 Importer un lot (zip préparé avec Claude)</h3>
+          <p class="form-hint">Choisis le zip de lot que Claude t'a envoyé (il contient un fichier lot.json et les PDF). Chaque fiche est rangée par option et matière, puis publiée avec son corrigé. Une fiche déjà présente n'est pas envoyée deux fois.</p>
+          <div class="form-group">
+            <label for="lot-file">Zip du lot</label>
+            <input type="file" id="lot-file" accept=".zip,application/zip" />
+          </div>
+          <p id="lot-info" class="form-hint"></p>
+          <div class="lot-bar hidden" id="lot-bar-wrap" aria-hidden="true"><i id="lot-bar"></i></div>
+          <button type="button" id="lot-send" class="btn-primary-full" disabled>Envoyer et publier le lot</button>
+          <p id="lot-msg" class="form-hint" role="status" aria-live="polite"></p>
+        </div>
+        <div id="admin-custom-list" class="custom-list"></div>
+      </div>
+
+      <!-- Onglet Admin 4 : Transactions -->
+      <div id="admin-tab-transactions" class="admin-panel hidden">
+        <div class="table-responsive">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>Réf. Transaction</th>
+                <th>Candidat</th>
+                <th>Moyen de paiement</th>
+                <th>Montant</th>
+                <th>Date</th>
+                <th>Statut</th>
+              </tr>
+            </thead>
+            <tbody id="admin-transactions-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+
+    <!-- Pied de page -->
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          <strong>MON DEF</strong> — Portail Numérique des Candidats au DEF (Mali)
+        </div>
+        <div>
+          Pass Annuel : <strong>500 FCFA pour 12 mois</strong> • toutes les options
+          • <a href="#" class="footer-link" onclick="openTerms(event)">Conditions d'utilisation</a>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- ==================== MODALE VISIONNEUSE DE SUJET & CORRIGÉ ==================== -->
+  <div id="viewer-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-lg viewer-card">
+      <div class="viewer-topbar">
+        <div>
+          <span id="viewer-badge" class="badge-serie">DEF Classique • Mathématiques</span>
+          <h3 id="viewer-title">Titre du sujet</h3>
+        </div>
+        <div class="viewer-actions">
+          <div class="timer-box" id="viewer-timer-box" title="Chronomètre d'examen">
+            ⏱ <span id="exam-timer">03:00:00</span>
+            <button type="button" id="btn-timer-toggle" onclick="toggleTimer()">▶</button>
+          </div>
+          <button type="button" class="btn-outline-sm" onclick="printViewer()">🖨️ Imprimer</button>
+          <button type="button" class="modal-close" onclick="closeViewer()">&times;</button>
+        </div>
+      </div>
+
+      <div class="viewer-tabs">
+        <button type="button" id="tab-btn-statement" class="v-tab active" onclick="switchViewerTab('statement')">
+          📄 Sujet (gratuit)
+        </button>
+        <button type="button" id="tab-btn-solution" class="v-tab" onclick="switchViewerTab('solution')">
+          🔐 Corrigé
+        </button>
+      </div>
+
+      <div id="viewer-statement-pane" class="viewer-body"></div>
+
+      <div id="viewer-solution-pane" class="viewer-body hidden"></div>
+
+      <div class="viewer-footer">
+        <button type="button" id="btn-viewer-fav" class="btn-outline-sm" onclick="toggleCurrentFavorite()">⭐ Ajouter aux favoris</button>
+        <button type="button" id="btn-viewer-done" class="btn-primary-sm" onclick="toggleCurrentCompleted()">✅ Marquer comme révisé</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== ESPACE DE TRAVAIL (RUBRIQUE EXERCICES) ==================== -->
+  <div id="work-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-lg viewer-card work-card">
+      <div class="viewer-topbar">
+        <div>
+          <span id="work-badge" class="badge-serie">DEF Classique • Mathématiques</span>
+          <h3 id="work-title">Titre de l'exercice</h3>
+        </div>
+        <div class="viewer-actions">
+          <button type="button" class="modal-close" onclick="closeWorkspace()" aria-label="Fermer l'espace de travail">&times;</button>
+        </div>
+      </div>
+
+      <div class="work-timer" id="work-timer-card">
+        <div class="work-clock-row">
+          <div>
+            <div id="work-clock" class="work-clock" aria-live="off">03:00:00</div>
+            <div id="work-clock-note" class="work-clock-note"></div>
+          </div>
+          <div class="work-controls">
+            <button type="button" id="work-start" class="btn-primary-sm" onclick="workToggle()">▶ Démarrer</button>
+            <button type="button" id="work-reset" class="btn-outline-sm" onclick="workReset()" aria-label="Recommencer le chronomètre">↺</button>
+          </div>
+        </div>
+        <div class="work-bar"><div id="work-bar-fill" class="work-bar-fill"></div></div>
+        <div id="work-presets" class="work-presets"></div>
+      </div>
+
+      <div id="work-result" class="work-result hidden"></div>
+
+      <div class="viewer-tabs work-tabs">
+        <button type="button" id="work-tab-statement" class="v-tab active" onclick="workSwitchTab('statement')">📄 Sujet</button>
+        <button type="button" id="work-tab-copy" class="v-tab" onclick="workSwitchTab('copy')">✍️ Ma copie</button>
+        <button type="button" id="work-tab-solution" class="v-tab" onclick="workSwitchTab('solution')">🔐 Corrigé</button>
+      </div>
+
+      <div id="work-pane-statement" class="viewer-body"></div>
+
+      <div id="work-pane-copy" class="viewer-body copy-pane hidden">
+        <label for="work-text" class="form-hint">Écris ici ta rédaction et tes calculs. Ta copie est gardée sur cet appareil.</label>
+        <textarea id="work-text" rows="14" placeholder="Exercice 1 …" oninput="workTextChanged()"></textarea>
+        <div id="work-saved" class="link-note"></div>
+      </div>
+
+      <div id="work-pane-solution" class="viewer-body hidden"></div>
+
+      <div class="viewer-footer">
+        <button type="button" id="work-finish" class="btn-primary-sm" onclick="workFinish()">🏁 Terminer la séance</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE PAIEMENT PASS ANNUEL 500 FCFA ==================== -->
+  <div id="payment-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-md">
+      <div class="modal-header">
+        <h3>👑 Pass Annuel MON DEF</h3>
+        <button class="modal-close" onclick="closeModal('payment-modal')">&times;</button>
+      </div>
+
+      <div id="payment-form-view">
+        <div class="pass-offer-box">
+          <div class="pass-price-tag">500 FCFA <span>/ an</span></div>
+          <ul>
+            <li>✅ Accès à <strong>tous les corrigés</strong> disponibles sur MON DEF</li>
+            <li>✅ Corrigés des <strong>annales et exercices</strong>, à mesure qu'ils sont ajoutés</li>
+            <li>✅ Corrigés rédigés étape par étape, avec les méthodes à retenir</li>
+            <li>✅ Valable 12 mois sur ordinateur et téléphone</li>
+          </ul>
+        </div>
+
+        <form id="form-payment" onsubmit="processPayment(event)">
+          <label class="field-label">Choisissez votre moyen de paiement Mobile Money :</label>
+          <div class="payment-methods-grid">
+            <label class="pay-method selected">
+              <input type="radio" name="pay_operator" value="Orange Money Mali" checked />
+              <img class="pay-logo" src="logos/orange-money.png?v=48" alt="" width="112" height="31" /><span>Orange Money</span>
+            </label>
+            <label class="pay-method">
+              <input type="radio" name="pay_operator" value="Wave Mali" />
+              <img class="pay-logo" src="logos/wave.png?v=48" alt="" width="36" height="36" /><span>Wave</span>
+            </label>
+            <label class="pay-method">
+              <input type="radio" name="pay_operator" value="Carte Bancaire" />
+              <span>💳 Carte Visa/MC</span>
+            </label>
+          </div>
+
+          <div class="form-group">
+            <label>Numéro Mobile Money (+223)</label>
+            <input type="tel" id="pay-phone" placeholder="Ex : 76 12 34 56" required />
+          </div>
+
+          <button type="submit" class="btn-gold-full">Payer 500 FCFA et débloquer tous les corrigés</button>
+          <p class="terms-note">En payant, vous acceptez les <a href="#" onclick="openTerms(event)">conditions d'utilisation</a> (articles 4 et 5 : Pass Annuel et remboursement).</p>
+        </form>
+      </div>
+
+      <div id="payment-receipt-view" class="hidden receipt-box">
+        <div class="receipt-check">✅</div>
+        <h3>Paiement Validé — Pass Annuel Activé !</h3>
+        <p>Félicitations ! Tous les corrigés d'annales et d'exercices sont désormais débloqués pour 1 an.</p>
+        <div class="receipt-details" id="receipt-details"></div>
+        <button type="button" class="btn-primary-full" onclick="closeModal('payment-modal')">Commencer à consulter les corrigés</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE DÉTAIL ÉLÈVE (ADMIN) ==================== -->
+  <div id="student-detail-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3>Fiche Candidat</h3>
+        <button class="modal-close" onclick="closeModal('student-detail-modal')">&times;</button>
+      </div>
+      <div id="student-detail-body"></div>
+    </div>
+  </div>
+
+  <script src="data.js?v=49"></script>
+  <script src="config.js?v=49"></script>
+  <script src="supabase.js?v=49"></script>
+  <script src="app.js?v=49"></script>
+  <script src="lot.js?v=49"></script>
+  <script src="modern.js?v=49"></script>
+</body>
+</html>

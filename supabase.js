@@ -1,0 +1,1465 @@
+// ==================== MON DEF ⇄ SUPABASE ====================
+// Comptes, pass, catalogue, corrigés et fichiers privés. Aucune bibliothèque externe : seulement fetch.
+// Tout ce fichier ne sert que si config.js dit « enabled: true » ; sinon MON DEF reste en mode hors ligne.
+const SB_CAPTCHA = { key: "", widget: null, token: "", waiters: [], loading: null, failed: false };
+const SB = { configured: false, on: false, url: "", key: "", session: null, me: null, recovery: null, lastCheck: 0, messages: [] };
+(function () {
+  const c = typeof SUPABASE_CONFIG !== "undefined" ? SUPABASE_CONFIG : {};
+  SB.url = String(c.url || "").replace(/\/+$/, "");
+  SB.key = String(c.key || "");
+  SB.configured = !!(SB.url && SB.key);
+  SB.on = SB.configured && c.enabled === true;
+  SB_CAPTCHA.key = String(c.captchaSiteKey || "").trim();
+  SB.google = SB.on && c.google === true;
+})();
+
+const SB_SESSION_KEY = "mondef_sb_session";
+
+// ---------- Session (gardée dans ce navigateur) ----------
+function sbLoadSession() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SB_SESSION_KEY) || "null");
+    return s && s.access_token && s.refresh_token && s.user ? s : null;
+  } catch (e) { return null; }
+}
+function sbSaveSession(tokenResponse) {
+  const t = tokenResponse;
+  const now = Math.floor(Date.now() / 1000);
+  SB.session = {
+    access_token: t.access_token,
+    refresh_token: t.refresh_token,
+    expires_at: t.expires_at || (now + (t.expires_in || 3600)),
+    user: t.user ? { id: t.user.id, email: t.user.email, user_metadata: t.user.user_metadata || {} } : (SB.session && SB.session.user)
+  };
+  try { localStorage.setItem(SB_SESSION_KEY, JSON.stringify(SB.session)); } catch (e) { /* stockage plein ou bloqué */ }
+}
+function sbClearSession() {
+  SB.session = null;
+  SB.me = null;
+  try { localStorage.removeItem(SB_SESSION_KEY); } catch (e) { /* rien */ }
+}
+
+// ---------- Appels réseau ----------
+const SB_TIMEOUT_MS = 20000;          // appels normaux : 20 s
+const SB_TIMEOUT_UPLOAD_MS = 120000;  // envoi de fichiers (admin) : 2 min
+// Longueur minimale du mot de passe : la même valeur doit être réglée dans Supabase (Authentication > Sign In / Providers > Email).
+const SB_PW_MIN = 8;
+
+// ---------- Anti-robot (Cloudflare Turnstile) ----------
+// Quand le réglage CAPTCHA de Supabase est allumé, l'inscription, la connexion, « mot de passe oublié » et
+// « renvoyer l'e-mail » exigent un jeton. Un jeton ne sert qu'une fois : on en redemande un après chaque envoi.
+function sbCaptchaScript() {
+  if (window.turnstile) return Promise.resolve();
+  if (SB_CAPTCHA.loading) return SB_CAPTCHA.loading;
+  SB_CAPTCHA.loading = new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+    s.async = true;
+    const timer = setTimeout(() => reject(new Error("timeout")), 20000);
+    s.onload = () => { clearTimeout(timer); window.turnstile ? resolve() : reject(new Error("absent")); };
+    s.onerror = () => { clearTimeout(timer); reject(new Error("load")); };
+    document.head.appendChild(s);
+  }).catch(e => { SB_CAPTCHA.loading = null; throw e; });
+  return SB_CAPTCHA.loading;
+}
+function sbCaptchaFail() {
+  SB_CAPTCHA.failed = true;
+  const e = new Error("La vérification anti-robot n'a pas pu se charger. Vérifie ta connexion internet, puis réessaie.");
+  e.network = true;
+  SB_CAPTCHA.waiters.splice(0).forEach(w => { clearTimeout(w.timer); w.rej(e); });
+}
+function sbCaptchaEnsure(formName) {
+  if (!SB.on || !SB_CAPTCHA.key) return;
+  const box = document.getElementById("captcha-box");
+  if (box) box.classList.toggle("hidden", formName === "newpass");
+  if (SB_CAPTCHA.widget !== null || (SB_CAPTCHA.loading && !SB_CAPTCHA.failed)) return;
+  SB_CAPTCHA.failed = false;
+  sbCaptchaScript().then(() => {
+    const host = document.getElementById("captcha-widget");
+    if (!host || SB_CAPTCHA.widget !== null) return;
+    SB_CAPTCHA.widget = window.turnstile.render(host, {
+      sitekey: SB_CAPTCHA.key,
+      language: "fr",
+      theme: "auto",
+      size: window.innerWidth < 360 ? "compact" : "normal",
+      callback: t => { SB_CAPTCHA.token = t; SB_CAPTCHA.waiters.splice(0).forEach(w => { clearTimeout(w.timer); w.res(t); }); },
+      "expired-callback": () => { SB_CAPTCHA.token = ""; },
+      "error-callback": () => { SB_CAPTCHA.token = ""; return true; }
+    });
+  }).catch(() => sbCaptchaFail());
+}
+async function sbCaptchaToken() {
+  if (!SB_CAPTCHA.key) return "";
+  if (SB_CAPTCHA.failed) { SB_CAPTCHA.loading = null; }
+  sbCaptchaEnsure();
+  if (SB_CAPTCHA.token) return SB_CAPTCHA.token;
+  showAuthAlert("Vérification anti-robot en cours…", true);
+  return new Promise((res, rej) => {
+    const timer = setTimeout(() => {
+      SB_CAPTCHA.waiters = SB_CAPTCHA.waiters.filter(w => w.timer !== timer);
+      const e = new Error("La vérification anti-robot a pris trop de temps. Réessaie dans un instant.");
+      e.network = true; rej(e);
+    }, 25000);
+    SB_CAPTCHA.waiters.push({ res, rej, timer });
+  });
+}
+function sbCaptchaReset() {
+  SB_CAPTCHA.token = "";
+  try { if (SB_CAPTCHA.widget !== null && window.turnstile) window.turnstile.reset(SB_CAPTCHA.widget); } catch (e) { /* le widget se rechargera */ }
+}
+// Appelle fn(meta) avec le jeton prêt à joindre à la requête (undefined si l'anti-robot est éteint), puis en redemande un.
+async function sbWithCaptcha(fn) {
+  const t = await sbCaptchaToken();
+  try { return await fn(t ? { captcha_token: t } : undefined); }
+  finally { if (t) sbCaptchaReset(); }
+}
+
+function sbMsg(data) {
+  if (!data) return "";
+  if (typeof data === "string") return data;
+  return data.msg || data.message || data.error_description || (typeof data.error === "string" ? data.error : "") || "";
+}
+async function sbRaw(path, opt = {}) {
+  const headers = { apikey: SB.key, ...(opt.headers || {}) };
+  if (opt.token) headers.Authorization = "Bearer " + opt.token;
+  let body = opt.body;
+  if (body !== undefined && body !== null && typeof body === "object" && !(body instanceof Blob) && !(body instanceof ArrayBuffer)) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(body);
+  }
+  // Délai maximum : sans lui, un réseau qui ne répond plus laisse l'écran bloqué sans fin.
+  // Les envois de fichiers (corps binaire) ont plus de temps ; aucune relance automatique.
+  const method = opt.method || "GET";
+  const isUpload = body instanceof Blob || body instanceof ArrayBuffer;
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const limit = opt.timeout || (isUpload ? SB_TIMEOUT_UPLOAD_MS : SB_TIMEOUT_MS);
+  let timedOut = false;
+  const timer = ctrl ? setTimeout(() => { timedOut = true; ctrl.abort(); }, limit) : null;
+  let res, text;
+  try {
+    res = await fetch(SB.url + path, { method, headers, body, signal: ctrl ? ctrl.signal : undefined });
+    text = await res.text();
+  } catch (e) {
+    const err = new Error(timedOut
+      ? (method === "GET" ? "Réseau lent, réessaie dans un instant." : "Réseau lent. Vérifie si ton action est bien enregistrée avant de recommencer.")
+      : "Impossible de joindre MON DEF. Vérifie ta connexion Internet.");
+    err.network = true;
+    if (timedOut) err.timeout = true;
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  let data = null;
+  if (text) { try { data = JSON.parse(text); } catch (e) { data = text; } }
+  if (!res.ok) {
+    const err = new Error(sbMsg(data) || ("Erreur " + res.status));
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+  return data;
+}
+
+let sbRefreshing = null;
+async function sbFresh() {
+  const s = SB.session;
+  if (!s) return;
+  if (s.expires_at - Math.floor(Date.now() / 1000) > 90) return;
+  if (!sbRefreshing) {
+    sbRefreshing = sbRaw("/auth/v1/token?grant_type=refresh_token", { method: "POST", body: { refresh_token: s.refresh_token } })
+      .then(t => { sbSaveSession(t); })
+      .catch(err => {
+        if (!err.network) { sbClearSession(); err.authExpired = true; }
+        throw err;
+      })
+      .finally(() => { sbRefreshing = null; });
+  }
+  await sbRefreshing;
+}
+async function sbApi(path, opt = {}) {
+  await sbFresh();
+  return sbRaw(path, { ...opt, token: SB.session ? SB.session.access_token : undefined });
+}
+
+// Lecture complète d'une table (par pages de 1000 lignes). L'appelant donne toujours un « order ».
+async function sbGetAll(table, qs) {
+  const out = [];
+  const step = 1000;
+  for (let from = 0; ; from += step) {
+    const rows = await sbApi(`/rest/v1/${table}?${qs}`, { headers: { "Range-Unit": "items", Range: `${from}-${from + step - 1}` } });
+    out.push(...rows);
+    if (rows.length < step) break;
+  }
+  return out;
+}
+const sbGet = (table, qs) => sbApi(`/rest/v1/${table}?${qs}`);
+function sbInsert(table, rows, opt = {}) {
+  const prefer = [];
+  if (opt.upsert) prefer.push("resolution=merge-duplicates");
+  prefer.push(opt.returning ? "return=representation" : "return=minimal");
+  const q = opt.upsert ? `?on_conflict=${encodeURIComponent(opt.onConflict || "id")}` : "";
+  return sbApi(`/rest/v1/${table}${q}`, { method: "POST", body: rows, headers: { Prefer: prefer.join(",") } });
+}
+const sbPatch = (table, filter, patch) => sbApi(`/rest/v1/${table}?${filter}`, { method: "PATCH", body: patch, headers: { Prefer: "return=minimal" } });
+const sbDelete = (table, filter) => sbApi(`/rest/v1/${table}?${filter}`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
+
+// ---------- Fichiers privés ----------
+const sbEncPath = p => String(p).split("/").map(encodeURIComponent).join("/");
+const sbUrlCache = new Map();
+async function sbSignedUrl(bucket, path) {
+  const key = bucket + "/" + path;
+  const hit = sbUrlCache.get(key);
+  if (hit && hit.exp > Date.now()) return hit.url;
+  const r = await sbApi(`/storage/v1/object/sign/${bucket}/${sbEncPath(path)}`, { method: "POST", body: { expiresIn: 3600 } });
+  const rel = r && (r.signedURL || r.signedUrl);
+  if (!rel) throw new Error("Fichier introuvable.");
+  const url = SB.url + "/storage/v1" + (rel.startsWith("/") ? rel : "/" + rel);
+  sbUrlCache.set(key, { url, exp: Date.now() + 50 * 60 * 1000 });
+  return url;
+}
+async function sbUpload(bucket, path, file, opt = {}) {
+  return sbApi(`/storage/v1/object/${bucket}/${sbEncPath(path)}`, {
+    method: "POST",
+    body: file,
+    headers: { "Content-Type": file.type || "application/octet-stream", "x-upsert": opt.upsert ? "true" : "false", "cache-control": "3600" }
+  });
+}
+function sbRemoveFiles(bucket, paths) {
+  if (!paths.length) return Promise.resolve();
+  return sbApi(`/storage/v1/object/${bucket}`, { method: "DELETE", body: { prefixes: paths } });
+}
+// Ouvre un fichier privé dans un nouvel onglet (le lien est temporaire).
+async function sbOpenFile(bucket, path) {
+  const w = window.open("about:blank", "_blank");
+  if (w) { try { w.opener = null; } catch (e) { /* rien */ } }
+  if (w) { try { w.document.write("<p style=\"font:16px sans-serif;padding:1rem\">Ouverture du fichier…</p>"); } catch (e) { /* rien */ } }
+  try {
+    const url = await sbSignedUrl(bucket, path);
+    if (w) w.location.href = url; else window.location.href = url;
+  } catch (err) {
+    if (w) w.close();
+    alert(err.authExpired ? "Ta session a expiré. Reconnecte-toi." : (err.status === 400 || err.status === 404 ? "Ce fichier n'est pas disponible pour ton compte." : err.message));
+  }
+}
+function sbSafeName(name) {
+  return String(name || "fichier").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(-80) || "fichier";
+}
+
+// ---------- Authentification ----------
+function sbAuthMessage(err) {
+  const m = String(err && err.message || "");
+  if (err && err.network) return m;
+  if (/captcha/i.test(m)) return "La vérification anti-robot n'a pas été acceptée. Attends quelques secondes, puis réessaie.";
+  if (/invalid login credentials/i.test(m)) return "E-mail ou mot de passe incorrect. Tu peux le changer avec « Mot de passe oublié ? ».";
+  if (/email not confirmed/i.test(m)) return "Ton adresse e-mail n'est pas encore confirmée. Ouvre le message que MON DEF t'a envoyé, puis reconnecte-toi.";
+  if (/already registered|already been registered/i.test(m)) return "Un compte existe déjà avec cet e-mail. Connectez-vous via l'onglet Connexion.";
+  const mc = m.match(/at least (\d+) characters/i);
+  if (mc) return "Le mot de passe doit avoir au moins " + mc[1] + " caractères.";
+  if (/rate limit|too many|over_email_send_rate_limit|security purposes/i.test(m) || (err && err.status === 429)) return "Trop de demandes pour le moment. Réessaie dans quelques minutes.";
+  if (/signup.*disabled|signups not allowed/i.test(m)) return "Les inscriptions sont fermées pour le moment.";
+  if (/invalid.*email|unable to validate email/i.test(m)) return "Cette adresse e-mail n'est pas valide.";
+  if (/same password|different from the old/i.test(m)) return "Choisis un mot de passe différent de l'ancien.";
+  return m || "Une erreur est survenue. Réessaie.";
+}
+
+async function sbOnRegister(v) {
+  if (!document.getElementById("reg-terms").checked) {
+    showAuthAlert("Pour créer votre compte, acceptez les conditions d'utilisation.");
+    return;
+  }
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email)) { showAuthAlert("Entre une adresse e-mail valide (par exemple ton adresse Gmail)."); return; }
+  if (v.password.length < SB_PW_MIN) { showAuthAlert("Le mot de passe doit avoir au moins " + SB_PW_MIN + " caractères."); return; }
+  showAuthAlert("Création de ton compte…", true);
+  try {
+    const data = await sbWithCaptcha(meta => sbRaw("/auth/v1/signup", {
+      method: "POST",
+      body: { email: v.email, password: v.password, data: { full_name: v.name, first_name: v.firstName, last_name: v.lastName, serie: v.serie, city: v.city, school: v.school, terms_version: TERMS_VERSION }, ...(meta ? { gotrue_meta_security: meta } : {}) }
+    }));
+    const user = data && (data.user || (data.id ? data : null));
+    if (user && Array.isArray(user.identities) && user.identities.length === 0) {
+      showAuthAlert("Un compte existe déjà avec cet e-mail. Connectez-vous via l'onglet Connexion.");
+      return;
+    }
+    if (data && data.access_token) {
+      sbSaveSession(data);
+      await sbEnterApp();
+    } else {
+      resetAuthForms();
+      showAuthForm("login");
+      document.getElementById("login-email").value = v.email;
+      showAuthAlert("Compte créé. Un e-mail de confirmation vient de t'être envoyé : ouvre-le, puis connecte-toi ici. Regarde aussi dans les courriers indésirables (spam).", true);
+      sbOfferResend(v.email);
+    }
+  } catch (err) {
+    if (!err.handled) showAuthAlert(sbAuthMessage(err));
+  }
+}
+
+async function sbOnLogin(email, password) {
+  showAuthAlert("Connexion…", true);
+  try {
+    const t = await sbWithCaptcha(meta => sbRaw("/auth/v1/token?grant_type=password", { method: "POST", body: { email, password, ...(meta ? { gotrue_meta_security: meta } : {}) } }));
+    sbSaveSession(t);
+    await sbEnterApp();
+  } catch (err) {
+    if (!err.handled) {
+      showAuthAlert(sbAuthMessage(err));
+      if (/email not confirmed/i.test(String(err && err.message || ""))) sbOfferResend(email);
+    }
+  }
+}
+
+// Bouton « Renvoyer l'e-mail de confirmation » (sous le message d'alerte).
+function sbOfferResend(email) {
+  const box = document.getElementById("auth-alert");
+  if (!box || !email) return;
+  const old = document.getElementById("auth-resend");
+  if (old) old.remove();
+  const b = document.createElement("button");
+  b.type = "button";
+  b.id = "auth-resend";
+  b.className = "btn-text-link";
+  b.textContent = "Renvoyer l'e-mail de confirmation";
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    try {
+      await sbWithCaptcha(meta => sbRaw("/auth/v1/resend", { method: "POST", body: { type: "signup", email, ...(meta ? { gotrue_meta_security: meta } : {}) } }));
+      showAuthAlert("E-mail de confirmation renvoyé à " + email + ". Regarde aussi dans les courriers indésirables (spam).", true);
+    } catch (err) {
+      b.disabled = false;
+      if (!err.handled) showAuthAlert(sbAuthMessage(err));
+    }
+  });
+  box.insertAdjacentElement("afterend", b);
+}
+
+async function sbOnReset(email) {
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { showAuthAlert("Entre l'adresse e-mail de ton compte."); return; }
+  showAuthAlert("Envoi du lien…", true);
+  try {
+    const back = encodeURIComponent(location.origin + location.pathname);
+    await sbWithCaptcha(meta => sbRaw("/auth/v1/recover?redirect_to=" + back, { method: "POST", body: { email, ...(meta ? { gotrue_meta_security: meta } : {}) } }));
+    showAuthAlert("Si un compte existe avec cet e-mail, un lien pour choisir un nouveau mot de passe vient d'être envoyé. Pense à regarder dans les courriers indésirables.", true);
+  } catch (err) {
+    showAuthAlert(sbAuthMessage(err));
+  }
+}
+
+async function sbOnNewPassword(p1, p2) {
+  if (p1.length < SB_PW_MIN) { showAuthAlert("Le nouveau mot de passe doit avoir au moins " + SB_PW_MIN + " caractères."); return; }
+  if (p1 !== p2) { showAuthAlert("Les deux mots de passe ne sont pas identiques."); return; }
+  if (!SB.recovery) { showAuthAlert("Le lien a expiré. Demande un nouveau lien avec « Mot de passe oublié ? »."); showAuthForm("reset"); return; }
+  try {
+    await sbRaw("/auth/v1/user", { method: "PUT", body: { password: p1 }, token: SB.recovery.access_token });
+    SB.recovery = null;
+    sbClearSession();
+    resetAuthForms();
+    showAuthForm("login");
+    showAuthAlert("Mot de passe changé. Connecte-toi avec ton nouveau mot de passe.", true);
+  } catch (err) {
+    if (err.status === 401 || err.status === 403) {
+      SB.recovery = null;
+      resetAuthForms();
+      showAuthForm("reset");
+      showAuthAlert("Ce lien n'est plus valable. Demande un nouveau lien ci-dessous.");
+    } else {
+      showAuthAlert(sbAuthMessage(err));
+    }
+  }
+}
+
+async function sbSignOut() {
+  const s = SB.session;
+  sbClearSession();
+  sbUrlCache.clear();
+  allAnnales = []; allExercises = []; allStudents = []; allTransactions = []; SB.messages = [];
+  SB.solPromise = null; SB.solPending = false; SB.solFailed = false;
+  sbStopAdminWatch();
+  sbStopHeartbeat();
+  if (s) { try { await sbRaw("/auth/v1/logout", { method: "POST", token: s.access_token }); } catch (e) { /* déjà déconnecté */ } }
+}
+
+// ---------- Présence : le « En ligne » de l'admin ----------
+// Toutes les 2 minutes (page visible), le site note l'heure de passage de l'élève (profiles.last_seen_at).
+// Aucune attente : l'envoi part en arrière-plan et une erreur réseau est ignorée.
+const SB_HEARTBEAT_MS = 120000;
+function sbHeartbeat(force) {
+  if (!SB.on || !SB.session || !currentUser) return;
+  const now = Date.now();
+  if (!force && now - (SB.hbLast || 0) < 30000) return;
+  SB.hbLast = now;
+  sbApi("/rest/v1/rpc/touch_last_seen", { method: "POST", body: {} }).catch(() => { /* réseau coupé : prochain passage dans 2 min */ });
+}
+function sbStartHeartbeat() {
+  sbStopHeartbeat();
+  sbHeartbeat(true);
+  SB.hbTimer = setInterval(() => { if (document.visibilityState === "visible") sbHeartbeat(false); }, SB_HEARTBEAT_MS);
+  if (!SB.hbBound) {
+    SB.hbBound = true;
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && SB.hbTimer) sbHeartbeat(false); });
+  }
+}
+function sbStopHeartbeat() { clearInterval(SB.hbTimer); SB.hbTimer = null; }
+
+// ---------- Données de l'utilisateur ----------
+const SB_DELETED_MSG = "Ce compte a été supprimé par l'administration MON DEF. Tu peux créer un nouveau compte avec la même adresse e-mail.";
+async function sbLoadMe() {
+  const uid = SB.session.user.id;
+  // Le serveur décide seul si le Pass est actif (son horloge, pas celle du téléphone).
+  const [prof, roles, active, last, susp, pend] = await Promise.all([
+    sbGet("profiles", `select=*&id=eq.${uid}`),
+    sbGet("user_roles", `select=role&user_id=eq.${uid}`),
+    sbApi("/rest/v1/rpc/has_active_pass", { method: "POST", body: {} }),
+    sbGet("passes", `select=ends_at,source&user_id=eq.${uid}&order=ends_at.desc`),
+    sbGet("suspensions", `select=user_id&user_id=eq.${uid}`),
+    sbGet("payments", `select=id&user_id=eq.${uid}&status=eq.pending&limit=1`)
+  ]);
+  const isAdmin = roles.some(r => r.role === "admin");
+  const passUntil = active === true && !isAdmin && last.length ? last[0].ends_at : "";
+  SB.me = {
+    profile: prof[0] || {},
+    isAdmin,
+    passUntil,
+    // Semaine gratuite : le Pass qui finit le plus tard est l'essai (un Pass payé finit toujours après).
+    passTrial: !!passUntil && last[0].source === "essai",
+    trialEnded: !passUntil && !isAdmin && last.some(r => r.source === "essai"),
+    suspended: susp.length > 0,
+    pending: pend.length > 0,
+    // Profil absent : le compte a été supprimé par l'administration (le profil est créé en même temps que le compte).
+    deleted: !isAdmin && prof.length === 0
+  };
+  return SB.me;
+}
+function sbBuildUser(me) {
+  const p = me.profile || {};
+  const u = SB.session.user;
+  return {
+    id: u.id,
+    name: p.full_name || (u.user_metadata && u.user_metadata.full_name) || u.email,
+    email: u.email,
+    serie: me.isAdmin ? "ADMIN" : (p.serie || ""),
+    city: p.city || "",
+    school: p.school || "",
+    hasPass: !!(me.isAdmin || me.passUntil),
+    passUntil: me.passUntil || "",
+    passTrial: !!me.passTrial,
+    trialEnded: !!me.trialEnded,
+    isAdmin: me.isAdmin,
+    status: me.suspended ? "SUSPENDED" : "ACTIVE",
+    termsVersion: p.terms_version || "",
+    termsAcceptedAt: p.terms_accepted_at || "",
+    pendingPayment: me.pending,
+    operator: "-"
+  };
+}
+
+function sbFileMeta(f) {
+  return { key: f.path, path: f.path, name: f.name, type: f.type || "", size: f.size || 0 };
+}
+function sbRowToItem(r) {
+  const it = {
+    id: r.id, category: r.category, kind: r.kind, serie: r.serie, subject: r.subject,
+    year: r.year || "", title: r.title, summary: r.summary || ""
+  };
+  if (r.term) it.term = r.term;
+  if (r.pdf_path) it.pdf = r.pdf_path;
+  if (r.has_solution) it.hasSolution = true;
+  if (r.solution_included) it.solutionIncluded = true;
+  if (r.statement) it.statement = r.statement;
+  if (r.coef) it.coef = r.coef;
+  if (r.duration) it.duration = r.duration;
+  if (Array.isArray(r.files) && r.files.length) it.files = r.files.map(sbFileMeta);
+  return it;
+}
+
+async function sbLoadCatalogue() {
+  const sess = SB.session;
+  const rows = await sbGetAll("documents", "select=*&order=id");
+  if (SB.session !== sess) return; // l'élève s'est déconnecté (ou compte suspendu) pendant le chargement
+  const items = rows.filter(r => r.published).map(sbRowToItem);
+  allAnnales = items.filter(i => i.category === "annale");
+  allExercises = items.filter(i => i.category !== "annale");
+}
+
+async function sbLoadSolutions() {
+  const rows = await sbGetAll("document_solutions", "select=document_id,body,pdf_path,files&order=document_id");
+  const byId = new Map([...allAnnales, ...allExercises].map(i => [i.id, i]));
+  rows.forEach(r => {
+    const it = byId.get(r.document_id);
+    if (!it) return;
+    if (r.body) it.solution = r.body;
+    if (r.pdf_path) it.solutionPdf = r.pdf_path;
+    if (Array.isArray(r.files) && r.files.length) it.filesSolution = r.files.map(sbFileMeta);
+    it.hasSolution = true;
+  });
+}
+function sbForgetSolutions() {
+  SB.solPromise = null; SB.solPending = false; SB.solFailed = false;
+  [...allAnnales, ...allExercises].forEach(it => { delete it.solution; delete it.solutionPdf; delete it.filesSolution; });
+}
+
+// Les corrigés (plusieurs centaines de ko) se chargent en arrière-plan : l'accueil s'ouvre sans les attendre.
+// Trois essais ; si le lecteur est ouvert sur un corrigé en attente, son onglet se remplit dès l'arrivée.
+function sbStartSolutions() {
+  if (!SB.on || !SB.session) return Promise.resolve();
+  const uid = SB.session.user.id;
+  SB.solPending = true; SB.solFailed = false;
+  const attempt = async n => {
+    try { await sbLoadSolutions(); return true; }
+    catch (e) {
+      if (n >= 2 || (e && e.authExpired)) return false;
+      await new Promise(r => setTimeout(r, n ? 4000 : 1500));
+      return attempt(n + 1);
+    }
+  };
+  const p = attempt(0).then(ok => {
+    if (SB.solPromise !== p) { if (!SB.solPromise) sbForgetSolutions(); return; }
+    SB.solPending = false; SB.solFailed = !ok;
+    if (!SB.session || !currentUser || currentUser.id !== uid) { sbForgetSolutions(); return; }
+    if (currentUser.isAdmin) renderAdminDashboard();
+    sbRefreshViewerSolution();
+  });
+  SB.solPromise = p;
+  return p;
+}
+function sbRefreshViewerSolution() {
+  const m = document.getElementById("viewer-modal");
+  if (currentViewerItem && m && !m.classList.contains("hidden")) { renderSolutionPane(); updateViewerFooterButtons(); }
+}
+
+const sbFmtDate = iso => String(iso || "").replace("T", " ").slice(0, 16);
+async function sbLoadAdminData() {
+  const nowMs = Date.now();
+  const [profiles, roles, passes, payments, susp] = await Promise.all([
+    sbGetAll("profiles", "select=*&order=created_at.desc"),
+    sbGetAll("user_roles", "select=user_id&order=user_id"),
+    sbGetAll("passes", "select=user_id,ends_at,starts_at,source&order=created_at.desc"),
+    sbGetAll("payments", "select=*&order=created_at.desc"),
+    sbGetAll("suspensions", "select=user_id&order=user_id")
+  ]);
+  const admins = new Set(roles.map(r => r.user_id));
+  const suspended = new Set(susp.map(s => s.user_id));
+  const activePass = new Map();
+  const trialUsers = new Set();
+  passes.forEach(p => {
+    if (Date.parse(p.starts_at) > nowMs || Date.parse(p.ends_at) <= nowMs) return;
+    // La semaine gratuite n'est pas un Pass payé ni accordé : elle est comptée à part.
+    if (p.source === "essai") { trialUsers.add(p.user_id); return; }
+    if (!activePass.has(p.user_id)) activePass.set(p.user_id, p);
+  });
+  const lastPay = new Map();
+  payments.forEach(p => { if (!lastPay.has(p.user_id)) lastPay.set(p.user_id, p); });
+  const names = new Map(profiles.map(p => [p.id, p.full_name || p.email || "—"]));
+  allStudents = profiles.filter(p => !admins.has(p.id)).map(p => {
+    const ap = activePass.get(p.id);
+    const lp = lastPay.get(p.id);
+    return {
+      id: p.id, name: p.full_name || p.email || "—", email: p.email || "", serie: p.serie || "—", city: p.city || "", school: p.school || "",
+      lastSeen: p.last_seen_at ? (Date.parse(p.last_seen_at) || 0) : 0,
+      registeredAt: String(p.created_at || "").slice(0, 10),
+      hasPass: !!ap,
+      onTrial: !ap && trialUsers.has(p.id),
+      operator: lp && lp.operator ? lp.operator : (ap && ap.source === "admin" ? "Activation Admin" : "-"),
+      status: suspended.has(p.id) ? "SUSPENDED" : "ACTIVE"
+    };
+  });
+  const label = { pending: "En attente", paid: "Validé", failed: "Refusé" };
+  allTransactions = payments.map(p => ({
+    id: p.id, userId: p.user_id,
+    ref: "TX-" + String(p.id).slice(0, 8).toUpperCase(),
+    studentName: names.get(p.user_id) || "—",
+    operator: p.operator || p.provider || "—",
+    payerPhone: p.payer_phone || "",
+    amount: p.amount_cfa,
+    date: sbFmtDate(p.paid_at || p.created_at),
+    createdAt: p.created_at,
+    status: label[p.status] || p.status,
+    rawStatus: p.status
+  }));
+}
+
+// Connexion réussie : charge le profil, le catalogue (et les corrigés si le pass est actif), puis ouvre l'application.
+async function sbEnterApp() {
+  try {
+    // Le catalogue ne dépend pas du profil : on le demande en même temps (un aller-retour serveur de gagné).
+    const catalogue = sbLoadCatalogue();
+    catalogue.catch(() => {}); // si le profil échoue d'abord, pas d'erreur « non gérée »
+    const me = await sbLoadMe();
+    if (me.deleted) {
+      await sbSignOut();
+      showAuthAlert(SB_DELETED_MSG);
+      const e = new Error("supprime"); e.handled = true; throw e;
+    }
+    if (me.suspended && !me.isAdmin) {
+      await sbSignOut();
+      showAuthAlert("Ce compte a été suspendu par l'administration MON DEF.");
+      const e = new Error("suspendu"); e.handled = true; throw e;
+    }
+    currentUser = sbBuildUser(me);
+    await catalogue;
+    // Élève : les corrigés arrivent en arrière-plan. Admin : tout est chargé avant le tableau de bord, en parallèle.
+    if (me.isAdmin) await Promise.all([sbStartSolutions(), sbLoadAdminData()]);
+    else if (me.passUntil) sbStartSolutions();
+  } catch (err) {
+    if (err.authExpired) { showAuthAlert("Ta session a expiré. Reconnecte-toi."); err.handled = true; }
+    throw err;
+  }
+  SB.lastCheck = Date.now();
+  resetAuthForms();
+  enterApp();
+  // Compte créé avec Google : pas encore d'option du DEF.
+  if (!me.isAdmin && !(me.profile && me.profile.serie)) sbAskOption();
+  sbStartMessages();
+  sbStartAdminWatch();
+  sbStartHeartbeat();
+}
+
+// Quand le pass change (activé par l'admin, expiré, compte suspendu), l'écran se met à jour sans nouvelle connexion.
+async function sbRefreshAccess(force) {
+  if (!SB.on || !SB.session || !currentUser || currentUser.isAdmin) return;
+  if (!force && Date.now() - SB.lastCheck < 20000) return;
+  SB.lastCheck = Date.now();
+  sbLoadMessages().catch(() => {});
+  let me;
+  try { me = await sbLoadMe(); } catch (e) { return; }
+  if (me.deleted) { logoutUser(); showAuthAlert(SB_DELETED_MSG); return; }
+  if (me.suspended) { logoutUser(); showAuthAlert("Ce compte a été suspendu par l'administration MON DEF."); return; }
+  const had = !!currentUser.hasPass;
+  const hadTrial = !!currentUser.passTrial;
+  currentUser.hasPass = !!me.passUntil;
+  currentUser.passUntil = me.passUntil || "";
+  currentUser.passTrial = !!me.passTrial;
+  currentUser.trialEnded = !!me.trialEnded;
+  currentUser.pendingPayment = me.pending;
+  if (had === currentUser.hasPass && hadTrial === currentUser.passTrial) return;
+  if (had === currentUser.hasPass) { updateTopbarUI(); renderRubriques(); return; }
+  if (currentUser.hasPass) { try { await sbLoadSolutions(); } catch (e) { /* on réessaiera */ } } else sbForgetSolutions();
+  updateTopbarUI();
+  renderCatalog();
+  renderExerciseSection();
+  renderRubriques();
+  renderFavorites();
+}
+
+// ---------- Connexion avec Google (PKCE : aucun jeton dans l'adresse) ----------
+const SB_PKCE_KEY = "mondef_pkce";
+function sbB64Url(bytes) {
+  let s = "";
+  bytes.forEach(b => { s += String.fromCharCode(b); });
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function sbHomeUrl() { return location.origin + location.pathname; }
+async function sbGoogleSignIn() {
+  if (!SB.google) return;
+  if (!(window.crypto && crypto.subtle && crypto.getRandomValues)) {
+    showAuthAlert("Ce navigateur ne permet pas la connexion avec Google. Utilise ton e-mail et ton mot de passe.");
+    return;
+  }
+  try {
+    const verifier = sbB64Url(crypto.getRandomValues(new Uint8Array(32)));
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+    const challenge = sbB64Url(new Uint8Array(digest));
+    try { sessionStorage.setItem(SB_PKCE_KEY, verifier); } catch (e) { /* stockage bloqué */ }
+    try { localStorage.setItem(SB_PKCE_KEY, verifier); } catch (e) { /* stockage bloqué */ }
+    showAuthAlert("Ouverture de Google…", true);
+    location.href = SB.url + "/auth/v1/authorize?provider=google"
+      + "&redirect_to=" + encodeURIComponent(sbHomeUrl())
+      + "&code_challenge=" + encodeURIComponent(challenge)
+      + "&code_challenge_method=s256";
+  } catch (e) {
+    showAuthAlert("La connexion avec Google n'a pas pu démarrer. Réessaie, ou utilise ton e-mail et ton mot de passe.");
+  }
+}
+function sbTakePkce() {
+  let v = "";
+  try { v = sessionStorage.getItem(SB_PKCE_KEY) || ""; sessionStorage.removeItem(SB_PKCE_KEY); } catch (e) { /* rien */ }
+  try { v = v || localStorage.getItem(SB_PKCE_KEY) || ""; localStorage.removeItem(SB_PKCE_KEY); } catch (e) { /* rien */ }
+  return v;
+}
+// Retour de Google : ?code=… (ou ?error=…) dans l'adresse. Renvoie true si ce retour a été traité.
+async function sbHandleGoogleReturn() {
+  const q = new URLSearchParams(location.search);
+  const code = q.get("code");
+  const err = q.get("error") || q.get("error_description");
+  if (!code && !err) return false;
+  history.replaceState(null, "", location.pathname);
+  sbBootDone();
+  resetAuthForms();
+  const verifier = sbTakePkce();
+  if (err || !verifier) {
+    showAuthAlert("La connexion avec Google n'a pas abouti. Réessaie, ou utilise ton e-mail et ton mot de passe.");
+    return true;
+  }
+  showAuthAlert("Connexion avec Google…", true);
+  try {
+    const t = await sbRaw("/auth/v1/token?grant_type=pkce", { method: "POST", body: { auth_code: code, code_verifier: verifier } });
+    sbSaveSession(t);
+    await sbEnterApp();
+  } catch (e) {
+    if (!e.handled) showAuthAlert(e.network ? e.message : "La connexion avec Google n'a pas abouti. Réessaie, ou utilise ton e-mail et ton mot de passe.");
+  }
+  return true;
+}
+
+// Compte créé avec Google : l'élève choisit son option du DEF (une seule fois).
+function sbAskOption() {
+  if (document.getElementById("sb-option-modal")) return;
+  const box = document.createElement("div");
+  box.id = "sb-option-modal";
+  box.className = "modal-backdrop";
+  const opts = (typeof SERIES_LIST !== "undefined" ? SERIES_LIST : []).map(s =>
+    `<button type="button" class="btn-primary-full sb-option-btn" data-serie="${esc(s.code)}" style="margin-top:10px">${esc(s.name)}</button>`).join("");
+  box.innerHTML = `<div class="modal-card modal-sm" role="dialog" aria-modal="true" aria-labelledby="sb-option-title">
+      <div class="modal-header"><h3 id="sb-option-title">Quelle est ton option du DEF ?</h3></div>
+      <p class="modal-sub">MON DEF te montre d'abord les sujets de ton option. Ce choix se fait une seule fois.</p>
+      <div class="form-group"><label for="sb-option-city">Ta ville (facultatif)</label><input type="text" id="sb-option-city" maxlength="80" placeholder="Bamako"></div>
+      ${opts}
+      <p id="sb-option-error" class="form-hint hidden" style="color:#b91c1c"></p>
+    </div>`;
+  document.body.appendChild(box);
+  box.querySelectorAll(".sb-option-btn").forEach(b => b.addEventListener("click", () => sbSaveOption(b.dataset.serie, box)));
+}
+async function sbSaveOption(serie, box) {
+  const btns = box.querySelectorAll(".sb-option-btn");
+  btns.forEach(b => { b.disabled = true; });
+  const city = (document.getElementById("sb-option-city").value || "").trim();
+  try {
+    await sbApi("/rest/v1/rpc/set_my_option", { method: "POST", body: { p_serie: serie, p_city: city || null } });
+    box.remove();
+    currentUser.serie = serie;
+    if (city && !currentUser.city) currentUser.city = city;
+    enterApp();
+  } catch (e) {
+    btns.forEach(b => { b.disabled = false; });
+    const er = document.getElementById("sb-option-error");
+    er.textContent = e.network ? e.message : "L'option n'a pas pu être enregistrée. Réessaie.";
+    er.classList.remove("hidden");
+  }
+}
+
+// ---------- Démarrage ----------
+function sbParseHash() {
+  const h = location.hash.replace(/^#/, "");
+  if (!h || h.indexOf("=") < 0) return null;
+  const out = {};
+  new URLSearchParams(h).forEach((v, k) => { out[k] = v; });
+  return out;
+}
+
+function sbApplyUi() {
+  const $ = id => document.getElementById(id);
+  const google = $("btn-google-signin");
+  if (google && !SB.google) { google.classList.add("hidden"); const d = document.querySelector(".auth-divider"); if (d) d.classList.add("hidden"); }
+  const lab = (id, text, ph) => {
+    const el = $(id); if (!el) return;
+    el.type = "email"; el.setAttribute("inputmode", "email"); el.autocomplete = "off";
+    if (ph) el.placeholder = ph;
+    const l = el.closest(".form-group") && el.closest(".form-group").querySelector("label");
+    if (l) l.textContent = text;
+  };
+  lab("reg-email", "Adresse e-mail (Gmail ou autre)", "aminata@gmail.com");
+  lab("login-email", "Adresse e-mail", "Votre adresse e-mail");
+  lab("reset-email", "Adresse e-mail du compte", "Votre adresse e-mail");
+  document.querySelectorAll(".reset-local-only").forEach(el => {
+    el.classList.add("hidden");
+    el.querySelectorAll("input").forEach(i => { i.required = false; });
+  });
+  const hint = document.querySelector("#form-reset .form-hint");
+  if (hint) hint.textContent = "Mot de passe oublié ? Donne l'adresse e-mail de ton compte : MON DEF t'envoie un lien pour choisir un nouveau mot de passe.";
+  const rbtn = document.querySelector("#form-reset button[type=submit]");
+  if (rbtn) rbtn.textContent = "Recevoir le lien par e-mail";
+  const demo = $("btn-toggle-pass-demo");
+  if (demo) demo.classList.add("hidden");
+  const kt = $("kpi-students-note");
+  if (kt) kt.textContent = "Comptes enregistrés sur MON DEF";
+  const an = document.querySelector("#admin-tab-students .admin-note");
+  if (an) an.textContent = "ℹ️ Cette liste montre tous les comptes créés sur MON DEF, depuis tous les téléphones.";
+  const fh = $("admin-files-hint");
+  if (fh) fh.textContent = "Jusqu'à 10 fichiers de 20 Mo chacun (plusieurs photos pour un sujet de plusieurs pages). Les fichiers ajoutés sont envoyés sur le serveur : tous les élèves les voient.";
+  // Paiement : demande de Pass validée par l'administration
+  const card = document.querySelector("#form-payment input[value='Carte Bancaire']");
+  if (card && card.closest("label")) card.closest("label").classList.add("hidden");
+  const pbtn = document.querySelector("#form-payment button[type=submit]");
+  if (pbtn) pbtn.textContent = "J'ai payé 500 FCFA : envoyer ma demande";
+  const phone = $("pay-phone");
+  if (phone && !$("pay-sb-hint")) {
+    const num = (typeof CONTACT !== "undefined" && (CONTACT.payNumber || CONTACT.whatsapp)) || "";
+    const box = document.createElement("div");
+    box.id = "pay-sb-hint";
+    box.className = "pay-number-box";
+    box.innerHTML = `<p class="pay-number-title">1) Envoie 500 FCFA par Mobile Money au numéro :</p>
+      <div class="pay-number-row"><strong id="pay-number">${esc(num)}</strong><button type="button" class="pay-copy" onclick="sbCopyPayNumber(this)">Copier</button></div>
+      <p class="pay-number-steps">2) Choisis ci-dessous le moyen utilisé et entre le numéro avec lequel tu as payé. 3) L'administration vérifie ton paiement et active ton Pass, en général dans la journée : tu es prévenu dans l'onglet Messagerie.</p>
+      <p class="pay-number-soon">Ce paiement par numéro est provisoire, en attendant un paiement sécurisé sur internet à travers un agrégateur agréé.</p>`;
+    const lab = document.querySelector("#form-payment .field-label");
+    if (lab) { lab.textContent = "Moyen utilisé pour payer :"; lab.insertAdjacentElement("beforebegin", box); }
+    else phone.closest(".form-group").insertAdjacentElement("beforebegin", box);
+    const lbl = phone.closest(".form-group").querySelector("label");
+    if (lbl) lbl.textContent = "Numéro avec lequel tu as payé (+223)";
+  }
+}
+
+function sbCopyPayNumber(btn) {
+  const num = (document.getElementById("pay-number") || {}).textContent || "";
+  const done = () => { btn.textContent = "Copié ✓"; setTimeout(() => { btn.textContent = "Copier"; }, 2000); };
+  const fallback = () => {
+    const t = document.createElement("textarea");
+    t.value = num.replace(/\s/g, "");
+    t.style.position = "fixed"; t.style.opacity = "0";
+    document.body.appendChild(t); t.select();
+    try { document.execCommand("copy"); done(); } catch (e) {}
+    document.body.removeChild(t);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(num.replace(/\s/g, "")).then(done, fallback);
+  else fallback();
+}
+
+// Ouvre la connexion réseau vers Supabase dès l'arrivée sur la page (DNS + TLS faits avant le clic sur « Se connecter »).
+function sbWarmConnection() {
+  try {
+    if (!SB.url || document.getElementById("sb-preconnect")) return;
+    const l = document.createElement("link");
+    l.id = "sb-preconnect"; l.rel = "preconnect"; l.href = SB.url; l.crossOrigin = "anonymous";
+    document.head.appendChild(l);
+  } catch (e) { /* facultatif */ }
+}
+
+// v41 : fin de la réouverture de session : la page de connexion peut s'afficher si elle est nécessaire.
+function sbBootDone() { document.documentElement.classList.remove("sb-restoring"); }
+
+async function sbBoot() {
+  sbWarmConnection();
+  setTimeout(sbBootDone, 20000); // filet : si le serveur ne répond pas du tout, on montre la page de connexion plutôt que l'attente sans fin
+  sbApplyUi();
+  document.addEventListener("click", e => {
+    const a = e.target.closest && e.target.closest('a[href^="sb:"]');
+    if (!a) return;
+    e.preventDefault();
+    const ref = a.getAttribute("href").slice(3);
+    const i = ref.indexOf("/");
+    sbOpenFile(ref.slice(0, i), ref.slice(i + 1));
+  }, true);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") sbRefreshAccess(false); });
+
+  const hash = sbParseHash();
+  if (hash && (hash.error || hash.error_description || (hash.access_token && (hash.type === "recovery" || hash.type === "signup")))) {
+    sbBootDone();
+    history.replaceState(null, "", location.pathname + location.search);
+    if (hash.access_token && hash.type === "signup") {
+      // Lien de confirmation d'inscription : on n'utilise pas le jeton, l'élève se connecte avec son mot de passe.
+      resetAuthForms();
+      showAuthForm("login");
+      showAuthAlert("Adresse e-mail confirmée ! Connecte-toi avec ton e-mail et ton mot de passe.", true);
+    } else if (hash.access_token && hash.type === "recovery") {
+      SB.recovery = { access_token: hash.access_token };
+      resetAuthForms();
+      showAuthForm("newpass");
+      showAuthAlert("Choisis ton nouveau mot de passe.", true);
+    } else {
+      resetAuthForms();
+      showAuthForm("reset");
+      showAuthAlert("Ce lien n'est plus valable. Si tu viens de t'inscrire, connecte-toi : tu pourras demander un nouvel e-mail de confirmation. Sinon, utilise « Mot de passe oublié ? ».");
+    }
+    // Sur téléphone, on amène l'élève directement au formulaire (sous la présentation du site).
+    setTimeout(() => { const a = document.getElementById("auth-alert"); if (a && a.scrollIntoView) a.scrollIntoView({ block: "center" }); }, 150);
+    return;
+  }
+  if (await sbHandleGoogleReturn()) return;
+  const saved = sbLoadSession();
+  if (!saved) { sbBootDone(); resetAuthForms(); sbCaptchaEnsure("register"); return; }
+  SB.session = saved;
+  try {
+    await sbEnterApp();
+    sbBootDone();
+  } catch (err) {
+    sbBootDone();
+    if (err.handled) return;
+    if (err.network) { showAuthAlert(err.message); return; }
+    sbClearSession();
+    resetAuthForms();
+    sbCaptchaEnsure("login");
+    showAuthAlert("Reconnecte-toi pour continuer.");
+  }
+}
+
+// ---------- Pass : demande de l'élève, validation de l'admin ----------
+async function sbProcessPayment(e) {
+  e.preventDefault();
+  if (!currentUser || currentUser.isAdmin) return;
+  const operator = document.querySelector("input[name='pay_operator']:checked").value;
+  const phone = document.getElementById("pay-phone").value.trim();
+  if (!/^[0-9 +().-]{6,20}$/.test(phone)) { alert("Entre le numéro Mobile Money avec lequel tu as payé."); return; }
+  const btn = document.querySelector("#form-payment button[type=submit]");
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Envoi…";
+  try {
+    const rows = await sbInsert("payments", { user_id: currentUser.id, provider: "manuel", operator, payer_phone: phone, amount_cfa: 500, status: "pending" }, { returning: true });
+    const pay = Array.isArray(rows) ? rows[0] : rows;
+    currentUser.pendingPayment = true;
+    sbLoadMessages().catch(() => {});
+    const ref = "TX-" + String(pay.id).slice(0, 8).toUpperCase();
+    const view = document.getElementById("payment-receipt-view");
+    view.querySelector(".receipt-check").textContent = "⏳";
+    view.querySelector("h3").textContent = "Demande envoyée";
+    view.querySelector("p").textContent = "L'administration vérifie ton paiement et active ton Pass Annuel, en général dans la journée. Tu seras prévenu dans l'onglet Messagerie, et les corrigés s'ouvriront sans rien faire de plus.";
+    const digits = String((typeof CONTACT !== "undefined" && (CONTACT.whatsappDigits || CONTACT.whatsapp)) || "").replace(/\D/g, "");
+    const msg = `Bonjour MON DEF, j'ai payé 500 FCFA pour le Pass Annuel. Nom : ${currentUser.name}. Opérateur : ${operator}. Numéro : ${phone}. Référence : ${ref}.`;
+    document.getElementById("receipt-details").innerHTML = `
+      <strong>Référence :</strong> ${esc(ref)}<br>
+      <strong>Candidat :</strong> ${esc(currentUser.name)} (${esc(serieName(currentUser.serie))})<br>
+      <strong>Opérateur :</strong> ${esc(operator)} (${esc(phone)})<br>
+      <strong>Forfait :</strong> Pass Annuel MON DEF (12 mois)<br>
+      <strong>Montant :</strong> 500 FCFA<br>
+      <strong>État :</strong> en attente de validation
+      ${digits ? `<br><a class="btn-link-big" href="https://wa.me/${digits}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Prévenir l'administration sur WhatsApp</a>` : ""}`;
+    document.getElementById("payment-form-view").classList.add("hidden");
+    view.classList.remove("hidden");
+  } catch (err) {
+    if (err.status === 409 || (err.data && err.data.code === "23505")) {
+      alert("Tu as déjà une demande en attente. L'administration va l'activer dès qu'elle aura vérifié ton paiement.");
+    } else {
+      alert(sbAuthMessage(err));
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
+
+async function sbAdminReload() {
+  await sbLoadAdminData();
+  SB_ADMIN.pending = allTransactions.filter(t => t.rawStatus === "pending");
+  renderAdminDashboard();
+  sbAdminBadges();
+}
+
+async function sbAdminTogglePass(id) {
+  const s = allStudents.find(x => x.id === id);
+  if (!s) return;
+  try {
+    if (s.hasPass) {
+      if (!confirm(`Révoquer le Pass de ${s.name} ?`)) return;
+      // Le Pass se termine une seconde après son début : fini d'après l'horloge du serveur, quelle que soit l'heure de ce téléphone.
+      const rows = await sbGet("passes", `select=id,starts_at,ends_at&user_id=eq.${id}`);
+      const limit = Date.now() - 24 * 3600 * 1000;
+      for (const r of rows) {
+        if (Date.parse(r.ends_at) > limit) await sbPatch("passes", `id=eq.${r.id}`, { ends_at: new Date(Date.parse(r.starts_at) + 1000).toISOString() });
+      }
+    } else {
+      // Une seule opération côté serveur : heure du serveur, jamais deux Pass pour un double appui.
+      await sbApi("/rest/v1/rpc/admin_grant_pass", { method: "POST", body: { p_user: id } });
+    }
+    await sbAdminReload();
+  } catch (err) { alert(sbAuthMessage(err)); }
+}
+
+async function sbAdminToggleSuspend(id) {
+  const s = allStudents.find(x => x.id === id);
+  if (!s) return;
+  try {
+    if (s.status === "SUSPENDED") await sbDelete("suspensions", `user_id=eq.${id}`);
+    else await sbInsert("suspensions", { user_id: id });
+    await sbAdminReload();
+  } catch (err) { alert(sbAuthMessage(err)); }
+}
+
+// Supprime le compte d'un élève (profil, Pass, paiements, messages) pour qu'il puisse s'inscrire de nouveau.
+// Tout se passe côté serveur, dans une fonction réservée à l'administration.
+let sbDeleting = false;
+async function sbAdminDeleteStudent(id) {
+  const s = allStudents.find(x => x.id === id);
+  if (!s || sbDeleting) return;
+  if (!confirm(`Supprimer le compte de ${s.name} (${s.email}) ?\n\nSon profil, son Pass, ses demandes de paiement et ses messages seront effacés. Cette personne pourra ensuite créer un nouveau compte avec la même adresse e-mail.\n\nCette action est définitive.`)) return;
+  if (s.hasPass && !confirm(`Attention : ${s.name} a un Pass actif. Il sera perdu avec le compte.\n\nSupprimer quand même ?`)) return;
+  sbDeleting = true;
+  try {
+    await sbApi("/rest/v1/rpc/admin_delete_user", { method: "POST", body: { p_user: id } });
+    closeModal("student-detail-modal");
+    await sbAdminReload();
+    alert(`Le compte de ${s.name} est supprimé. Cette personne peut maintenant s'inscrire de nouveau avec ${s.email}.`);
+  } catch (err) {
+    const m = String(err && err.message || "");
+    if (/introuvable/i.test(m)) { await sbAdminReload().catch(() => {}); alert("Ce compte n'existe plus : la liste a été mise à jour."); }
+    else if (/acces refuse|permission denied/i.test(m) || (err && (err.status === 401 || err.status === 403))) alert("Suppression refusée : seul l'administrateur connecté peut supprimer un compte.");
+    else if (/administrateur|propre compte/i.test(m)) alert("Ce compte ne peut pas être supprimé (" + m + ").");
+    else alert("Suppression impossible : " + sbAuthMessage(err));
+  } finally { sbDeleting = false; }
+}
+
+async function sbAdminPayment(id, action) {
+  const tx = allTransactions.find(t => t.id === id);
+  if (!tx || tx.rawStatus !== "pending") return;
+  try {
+    if (action === "validate") {
+      if (!confirm(`Valider le paiement de ${tx.studentName} (${tx.operator}, ${tx.payerPhone}) et activer son Pass pour 12 mois ?`)) return;
+      // Une seule opération côté serveur : paiement marqué payé + Pass créé ensemble, avec l'heure du serveur.
+      // Un second appui (ou un autre appareil) ne crée jamais un deuxième Pass.
+      await sbApi("/rest/v1/rpc/admin_validate_payment", { method: "POST", body: { p_payment: id } });
+    } else {
+      if (!confirm(`Refuser la demande de ${tx.studentName} ?`)) return;
+      await sbApi("/rest/v1/rpc/admin_refuse_payment", { method: "POST", body: { p_payment: id } });
+    }
+    await sbAdminReload();
+  } catch (err) { alert(sbAuthMessage(err)); }
+}
+
+// ---------- Messagerie : l'élève est prévenu dans le site ----------
+// Les messages sont créés par la base (bienvenue, demande reçue, Pass activé ou arrêté, paiement refusé) ou par l'administration.
+let sbMsgTimer = null;
+let sbToastTimer = null;
+const SB_MSG_ICON = { bienvenue: "👋", pass: "👑", paiement: "💳", info: "✉️" };
+
+function sbStartMessages() {
+  const nav = document.getElementById("nav-messages");
+  if (!SB.on || !currentUser || currentUser.isAdmin) { if (nav) nav.classList.add("hidden"); return; }
+  if (nav) nav.classList.remove("hidden");
+  SB.messages = [];
+  sbMsgBadge();
+  sbLoadMessages(true).catch(() => {});
+  // Messagerie ouverte : on regarde toutes les 10 s (réponse de l'administration). Sinon, une fois par minute.
+  if (!sbMsgTimer) sbMsgTimer = setInterval(() => {
+    if (document.visibilityState !== "visible" || !currentUser || currentUser.isAdmin) return;
+    const v = document.getElementById("view-messages");
+    if (v && !v.classList.contains("hidden")) { sbLoadMessages().catch(() => {}); return; }
+    if (Date.now() - (SB.lastPoll || 0) >= 60000) { SB.lastPoll = Date.now(); sbRefreshAccess(false); }
+  }, 10000);
+  const ta = document.getElementById("msg-text");
+  if (ta && !ta.dataset.bound) {
+    ta.dataset.bound = "1";
+    ta.addEventListener("input", () => { const c = document.getElementById("msg-count"); if (c) c.textContent = ta.value.length + " / 1000"; });
+  }
+}
+
+// Un message écrit par l'élève ne compte jamais comme « non lu » pour lui.
+const sbIsUnread = m => !m.read_at && m.sender !== "student";
+
+async function sbLoadMessages(first) {
+  if (!SB.on || !SB.session || !currentUser || currentUser.isAdmin) return;
+  const rows = await sbGet("messages", `select=id,kind,sender,title,body,created_at,read_at&user_id=eq.${currentUser.id}&order=created_at.desc&limit=50`);
+  const known = new Set((SB.messages || []).map(m => m.id));
+  const fresh = rows.filter(m => sbIsUnread(m) && !known.has(m.id));
+  SB.messages = rows;
+  sbMsgBadge();
+  const view = document.getElementById("view-messages");
+  const viewing = !!view && !view.classList.contains("hidden");
+  if (viewing) sbRenderMessages();
+  else if (!first && fresh.length) sbMsgToast(fresh[0]);
+}
+
+function sbMsgBadge() {
+  const b = document.getElementById("msg-badge");
+  if (!b) return;
+  const n = (SB.messages || []).filter(sbIsUnread).length;
+  b.textContent = n > 9 ? "9+" : String(n);
+  b.classList.toggle("hidden", n === 0);
+}
+
+function sbMsgDate(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  const p = n => String(n).padStart(2, "0");
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function sbRenderMessages() {
+  const box = document.getElementById("messages-list");
+  if (!box) return;
+  const list = SB.messages || [];
+  if (!list.length) {
+    box.innerHTML = `<div class="msg-empty">Aucun message pour le moment. Quand ton Pass sera activé, tu en seras prévenu ici. Tu peux aussi écrire à l'administration ci-dessus.</div>`;
+    return;
+  }
+  // Les messages arrivés depuis la dernière ouverture restent surlignés tant que la Messagerie est affichée.
+  const hi = SB.highlight || (SB.highlight = new Set());
+  list.forEach(m => { if (sbIsUnread(m)) hi.add(m.id); });
+  box.innerHTML = list.map(m => `
+    <article class="msg-card${m.sender === "student" ? " mine" : (hi.has(m.id) ? " unread" : "")}">
+      <div class="msg-ico" aria-hidden="true">${m.sender === "student" ? "🙂" : (SB_MSG_ICON[m.kind] || "✉️")}</div>
+      <div class="msg-main">
+        <div class="msg-head"><strong>${m.sender === "student" ? "Toi, à l'administration" : esc(m.title)}</strong><time>${esc(sbMsgDate(m.created_at))}</time></div>
+        <p>${esc(m.body)}</p>
+      </div>
+    </article>`).join("");
+  sbMarkMessagesRead();
+}
+
+// Ouvrir la messagerie marque les messages comme lus ; ceux qui viennent d'arriver restent surlignés pendant cet affichage.
+async function sbMarkMessagesRead() {
+  const unread = (SB.messages || []).filter(sbIsUnread);
+  if (!unread.length || !currentUser) return;
+  const now = new Date().toISOString();
+  try {
+    await sbPatch("messages", `user_id=eq.${currentUser.id}&read_at=is.null&sender=neq.student`, { read_at: now });
+    unread.forEach(m => { m.read_at = now; });
+    sbMsgBadge();
+  } catch (e) { /* on réessaiera à la prochaine ouverture */ }
+}
+
+function sbMsgToast(m) {
+  const t = document.getElementById("msg-toast");
+  if (!t) return;
+  t.textContent = "✉️ " + m.title + " — touche pour lire";
+  t.classList.remove("hidden");
+  clearTimeout(sbToastTimer);
+  sbToastTimer = setTimeout(() => t.classList.add("hidden"), 8000);
+}
+function sbOpenMessagesFromToast() {
+  const t = document.getElementById("msg-toast");
+  if (t) t.classList.add("hidden");
+  switchMainView("messages");
+}
+
+// Élève : écrire à l'administration.
+async function sbStudentSendMessage(e) {
+  e.preventDefault();
+  if (!SB.on || !currentUser || currentUser.isAdmin) return;
+  const ta = document.getElementById("msg-text");
+  const btn = document.getElementById("msg-send");
+  const body = ta.value.trim();
+  if (!body) return;
+  btn.disabled = true;
+  btn.textContent = "Envoi…";
+  try {
+    await sbInsert("messages", { user_id: currentUser.id, kind: "info", sender: "student", title: "Message du candidat", body: body.slice(0, 1000) });
+    ta.value = "";
+    const c = document.getElementById("msg-count"); if (c) c.textContent = "0 / 1000";
+    await sbLoadMessages();
+  } catch (err) {
+    alert(/trop de messages/i.test(String(err && err.message)) ? "Tu as envoyé beaucoup de messages. Réessaie dans un moment." : sbAuthMessage(err));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Envoyer";
+  }
+}
+
+// Admin : écrire à un élève depuis sa fiche.
+async function sbAdminSendMessage(userId) {
+  const box = document.getElementById("admin-msg-text");
+  const body = box ? box.value.trim() : "";
+  if (!body) { alert("Écris d'abord ton message."); return; }
+  try {
+    await sbInsert("messages", { user_id: userId, kind: "info", sender: "admin", title: "Message de MON DEF", body: body.slice(0, 1000) });
+    box.value = "";
+    alert("Message envoyé. L'élève le verra dans sa Messagerie.");
+  } catch (err) { alert(sbAuthMessage(err)); }
+}
+
+
+// ---------- Admin : alertes en direct, demandes à traiter, discussions ----------
+// Tant que l'espace admin est ouvert, le site vérifie toutes les 10 secondes : demandes de Pass en attente et messages non lus.
+const SB_ADMIN = { timer: null, seenPay: new Set(), seenMsg: new Set(), first: true, busy: false, pending: [], unread: [], rows: [], openUser: null, lastCheck: null, baseTitle: "", toastTimer: null, toastGo: "todo" };
+const sbById = id => document.getElementById(id);
+const sbStudentName = id => { const s = allStudents.find(x => x.id === id); return s ? s.name : "Candidat"; };
+
+function sbAgo(iso) {
+  const t = Date.parse(iso);
+  if (isNaN(t)) return "";
+  const m = Math.max(0, Math.floor((Date.now() - t) / 60000));
+  if (m < 1) return "à l'instant";
+  if (m < 60) return `il y a ${m} min`;
+  if (m < 1440) return `il y a ${Math.floor(m / 60)} h`;
+  return `il y a ${Math.floor(m / 1440)} j`;
+}
+
+function sbBeep() {
+  try {
+    const A = window.AudioContext || window.webkitAudioContext;
+    if (!A) return;
+    const ac = SB_ADMIN.ac || (SB_ADMIN.ac = new A());
+    if (ac.state === "suspended") ac.resume();
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = 880; g.gain.value = 0.08;
+    o.connect(g); g.connect(ac.destination);
+    o.start(); o.stop(ac.currentTime + 0.18);
+  } catch (e) { /* pas de son possible sur cet appareil */ }
+}
+
+function sbStartAdminWatch() {
+  const adm = !!(SB.on && currentUser && currentUser.isAdmin);
+  ["admintab-todo", "admintab-chat"].forEach(id => { const b = sbById(id); if (b) b.classList.toggle("hidden", !adm); });
+  if (!adm) return;
+  SB_ADMIN.baseTitle = document.title.replace(/^\(\d+\)\s*/, "");
+  SB_ADMIN.seenPay = new Set(); SB_ADMIN.seenMsg = new Set(); SB_ADMIN.first = true; SB_ADMIN.openUser = null; SB_ADMIN.rows = [];
+  switchAdminTab("todo");
+  sbAdminPoll();
+  if (!SB_ADMIN.timer) {
+    SB_ADMIN.timer = setInterval(() => { if (document.visibilityState === "visible") sbAdminPoll(); }, 10000);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") sbAdminPoll(); });
+  }
+}
+
+function sbStopAdminWatch() {
+  clearInterval(SB_ADMIN.timer); SB_ADMIN.timer = null;
+  SB_ADMIN.pending = []; SB_ADMIN.unread = []; SB_ADMIN.rows = []; SB_ADMIN.openUser = null;
+  if (SB_ADMIN.baseTitle) document.title = SB_ADMIN.baseTitle;
+  ["todo-badge", "chat-badge", "admin-nav-badge"].forEach(id => { const b = sbById(id); if (b) b.classList.add("hidden"); });
+  const t = sbById("admin-toast"); if (t) t.classList.add("hidden");
+}
+
+async function sbAdminPoll() {
+  if (!SB.on || !SB.session || !currentUser || !currentUser.isAdmin || SB_ADMIN.busy) return;
+  SB_ADMIN.busy = true;
+  try {
+    const sinceIso = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    const [pend, unread, seen] = await Promise.all([
+      sbGet("payments", "select=id,user_id,operator,payer_phone,created_at&status=eq.pending&order=created_at.desc&limit=100"),
+      sbGet("messages", "select=id,user_id,body,created_at&sender=eq.student&read_at=is.null&order=created_at.desc&limit=200"),
+      // Présence : seulement les élèves vus ces 10 dernières minutes (petite requête) ; si elle échoue, le reste continue.
+      sbGet("profiles", "select=id,last_seen_at&last_seen_at=gte." + encodeURIComponent(sinceIso) + "&order=last_seen_at.desc&limit=500").catch(() => null)
+    ]);
+    if (!currentUser || !currentUser.isAdmin) return;
+    if (Array.isArray(seen)) {
+      const byId = new Map(allStudents.map(x => [x.id, x]));
+      seen.forEach(r => { const st = byId.get(r.id); const t = Date.parse(r.last_seen_at); if (st && t) st.lastSeen = t; });
+    }
+    const first = SB_ADMIN.first; SB_ADMIN.first = false;
+    const newPay = pend.filter(p => !SB_ADMIN.seenPay.has(p.id));
+    const newMsg = unread.filter(m => !SB_ADMIN.seenMsg.has(m.id));
+    newPay.forEach(p => SB_ADMIN.seenPay.add(p.id)); newMsg.forEach(m => SB_ADMIN.seenMsg.add(m.id));
+    SB_ADMIN.pending = pend; SB_ADMIN.unread = unread; SB_ADMIN.lastCheck = new Date();
+    const known = new Set(allTransactions.filter(t => t.rawStatus === "pending").map(t => t.id));
+    const same = pend.length === known.size && pend.every(p => known.has(p.id));
+    const unknownUser = newMsg.some(m => !allStudents.some(s => s.id === m.user_id));
+    if (!same || newPay.length || unknownUser) { await sbLoadAdminData(); renderAdminDashboard(); }
+    else sbRenderAdminTodo();
+    if (typeof renderAdminPresence === "function") renderAdminPresence();
+    sbAdminBadges();
+    if (!first && (newPay.length || newMsg.length)) {
+      const a = newPay[0], b = newMsg[0];
+      const txt = a ? `💳 Nouvelle demande de Pass : ${sbStudentName(a.user_id)} (${a.operator || "paiement"})${newPay.length > 1 ? ` + ${newPay.length - 1}` : ""}`
+                    : `💬 Nouveau message de ${sbStudentName(b.user_id)}${newMsg.length > 1 ? ` (+${newMsg.length - 1})` : ""}`;
+      sbAdminToast(txt, a ? "todo" : "chat");
+      sbBeep();
+    }
+    const cp = sbById("admin-tab-chat");
+    if (cp && !cp.classList.contains("hidden")) await sbAdminRefreshChats();
+  } catch (e) { /* réseau coupé : on réessaie dans 10 s */ }
+  finally { SB_ADMIN.busy = false; }
+}
+
+function sbAdminBadges() {
+  const np = SB_ADMIN.pending.length, nm = SB_ADMIN.unread.length;
+  const set = (id, n) => { const b = sbById(id); if (!b) return; b.textContent = n > 99 ? "99+" : String(n); b.classList.toggle("hidden", n === 0); };
+  set("todo-badge", np); set("chat-badge", nm); set("admin-nav-badge", np + nm);
+  if (SB_ADMIN.baseTitle) document.title = (np + nm > 0 ? `(${np + nm}) ` : "") + SB_ADMIN.baseTitle;
+}
+
+function sbAdminToast(text, go) {
+  const t = sbById("admin-toast");
+  if (!t) return;
+  t.textContent = text + " — touche pour ouvrir";
+  t.dataset.go = go;
+  t.classList.remove("hidden");
+  clearTimeout(SB_ADMIN.toastTimer);
+  SB_ADMIN.toastTimer = setTimeout(() => t.classList.add("hidden"), 12000);
+}
+function sbAdminToastGo() {
+  const t = sbById("admin-toast");
+  const go = t ? (t.dataset.go || "todo") : "todo";
+  if (t) t.classList.add("hidden");
+  switchMainView("admin");
+  switchAdminTab(go);
+}
+
+// Rubrique « À traiter » : demandes de Pass en attente + résumé des messages non lus.
+function sbRenderAdminTodo() {
+  const live = sbById("admin-live"), box = sbById("admin-todo-list"), chats = sbById("admin-todo-chats");
+  if (!box || !chats) return;
+  const hh = SB_ADMIN.lastCheck ? SB_ADMIN.lastCheck.toTimeString().slice(0, 8) : "…";
+  if (live) live.textContent = `🟢 Surveillance active : le site vérifie toutes les 10 secondes (dernière vérification à ${hh}). Garde cette page ouverte pour être prévenu tout de suite d'une nouvelle demande.`;
+  const pend = allTransactions.filter(t => t.rawStatus === "pending");
+  box.innerHTML = pend.length ? pend.map(t => {
+    const st = allStudents.find(x => x.id === t.userId) || {};
+    const tel = String(t.payerPhone || "").replace(/[^0-9+]/g, "");
+    return `<article class="todo-card">
+      <div class="todo-top"><strong>${esc(t.studentName)}</strong><span class="todo-ago">${esc(sbAgo(t.createdAt))}</span></div>
+      <div class="todo-meta">
+        ${st.serie ? `<span class="tag-serie">${esc(serieName(st.serie))}</span> • ${esc(st.city || "Mali")}${st.school ? " • " + esc(st.school) : ""}<br>` : ""}
+        Moyen : <strong>${esc(t.operator)}</strong> • Numéro payeur : ${tel ? `<a href="tel:${esc(tel)}">${esc(t.payerPhone)}</a>` : "—"}<br>
+        Montant : <strong>${Number(t.amount).toLocaleString("fr-FR")} FCFA</strong> • Réf. ${esc(t.ref)} • ${esc(t.date)}
+      </div>
+      <div class="todo-actions">
+        <button class="admin-btn-xs" data-id="${esc(t.id)}" onclick="sbAdminPayment(this.dataset.id, 'validate')">✅ Valider et activer le Pass</button>
+        <button class="admin-btn-xs text-danger" data-id="${esc(t.id)}" onclick="sbAdminPayment(this.dataset.id, 'refuse')">✕ Refuser</button>
+        <button class="admin-btn-xs" data-id="${esc(t.userId)}" onclick="sbAdminOpenChat(this.dataset.id)">💬 Écrire</button>
+      </div></article>`;
+  }).join("") : `<div class="todo-empty">Aucune demande en attente. Quand un candidat enverra une demande de Pass, elle apparaîtra ici.</div>`;
+  const byUser = new Map();
+  SB_ADMIN.unread.forEach(m => { const e = byUser.get(m.user_id) || { n: 0, last: m }; e.n++; byUser.set(m.user_id, e); });
+  chats.innerHTML = byUser.size ? [...byUser].map(([uid, e]) => `<article class="todo-card chat">
+      <div class="todo-top"><strong>${esc(sbStudentName(uid))}</strong><span class="todo-ago">${esc(sbAgo(e.last.created_at))}</span></div>
+      <div class="todo-meta">${e.n} message${e.n > 1 ? "s" : ""} non lu${e.n > 1 ? "s" : ""} : « ${esc(String(e.last.body).slice(0, 110))}${String(e.last.body).length > 110 ? "…" : ""} »</div>
+      <div class="todo-actions"><button class="admin-btn-xs" data-id="${esc(uid)}" onclick="sbAdminOpenChat(this.dataset.id)">💬 Lire et répondre</button></div></article>`).join("")
+    : `<div class="todo-empty">Aucun message non lu.</div>`;
+}
+
+// Rubrique « Discussions »
+async function sbAdminLoadThreads() {
+  SB_ADMIN.rows = await sbGet("messages", "select=id,user_id,sender,body,created_at,read_at&sender=in.(student,admin)&order=created_at.desc&limit=500");
+}
+
+async function sbAdminRefreshChats() {
+  await sbAdminLoadThreads();
+  sbRenderAdminChats();
+}
+
+function sbRenderAdminChats() {
+  const list = sbById("admin-chat-list"), th = sbById("admin-chat-thread");
+  if (!list || !th) return;
+  if (SB_ADMIN.openUser) {
+    list.classList.add("hidden"); th.classList.remove("hidden");
+    sbRenderThread();
+    return;
+  }
+  th.classList.add("hidden"); list.classList.remove("hidden");
+  const groups = new Map();
+  SB_ADMIN.rows.forEach(m => {
+    const g = groups.get(m.user_id) || { last: m, unread: 0 };
+    if (m.sender === "student" && !m.read_at) g.unread++;
+    groups.set(m.user_id, g);
+  });
+  list.innerHTML = groups.size ? [...groups].map(([uid, g]) => `
+    <button class="chat-row${g.unread ? " unread" : ""}" data-id="${esc(uid)}" onclick="sbAdminOpenChat(this.dataset.id)">
+      <div class="chat-row-top"><strong>${esc(sbStudentName(uid))}${g.unread ? ` <span class="msg-badge">${g.unread}</span>` : ""}</strong><time>${esc(sbMsgDate(g.last.created_at))}</time></div>
+      <p>${g.last.sender === "admin" ? "Toi : " : ""}${esc(g.last.body)}</p>
+    </button>`).join("") : `<div class="todo-empty">Aucune discussion pour le moment. Quand un candidat écrira à l'administration, sa discussion apparaîtra ici.</div>`;
+}
+
+function sbRenderThread() {
+  const th = sbById("admin-chat-thread");
+  const uid = SB_ADMIN.openUser;
+  const s = allStudents.find(x => x.id === uid) || {};
+  const msgs = SB_ADMIN.rows.filter(m => m.user_id === uid).slice().reverse();
+  if (!sbById("admin-thread-msgs")) {
+    th.innerHTML = `<div class="chat-thread-head">
+        <button class="admin-btn-xs" onclick="sbAdminCloseChat()">← Retour</button>
+        <strong>${esc(s.name || "Candidat")}</strong>
+        <span>${s.serie ? `<span class="tag-serie">${esc(serieName(s.serie))}</span> • ` : ""}${s.hasPass ? "Pass actif" : "Sans Pass"}</span>
+      </div>
+      <div id="admin-thread-msgs" class="chat-msgs"></div>
+      <div class="chat-reply">
+        <textarea id="admin-reply-text" maxlength="1000" rows="3" placeholder="Ta réponse au candidat…"></textarea>
+        <button class="msg-send" onclick="sbAdminReply()">Envoyer</button>
+      </div>`;
+  }
+  const box = sbById("admin-thread-msgs");
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  box.innerHTML = msgs.map(m => `<div class="chat-bubble ${m.sender === "admin" ? "me" : "them"}">${esc(m.body)}<time>${esc(sbMsgDate(m.created_at))}</time></div>`).join("")
+    || `<div class="todo-empty">Pas encore de message. Écris le premier ci-dessous.</div>`;
+  if (atBottom) box.scrollTop = box.scrollHeight;
+  sbAdminMarkRead(uid);
+}
+
+async function sbAdminMarkRead(uid) {
+  const unread = SB_ADMIN.rows.filter(m => m.user_id === uid && m.sender === "student" && !m.read_at);
+  if (!unread.length) return;
+  const now = new Date().toISOString();
+  try {
+    await sbPatch("messages", `user_id=eq.${uid}&sender=eq.student&read_at=is.null`, { read_at: now });
+    unread.forEach(m => { m.read_at = now; });
+    SB_ADMIN.unread = SB_ADMIN.unread.filter(m => m.user_id !== uid);
+    sbAdminBadges(); sbRenderAdminTodo();
+  } catch (e) { /* on réessaiera */ }
+}
+
+async function sbAdminOpenChat(uid) {
+  SB_ADMIN.openUser = uid;
+  const th = sbById("admin-chat-thread"); if (th) th.innerHTML = "";
+  switchMainView("admin");
+  switchAdminTab("chat");
+  try { await sbAdminLoadThreads(); } catch (e) { alert(sbAuthMessage(e)); }
+  sbRenderAdminChats();
+}
+
+function sbAdminCloseChat() {
+  SB_ADMIN.openUser = null;
+  const th = sbById("admin-chat-thread"); if (th) th.innerHTML = "";
+  sbRenderAdminChats();
+}
+
+async function sbAdminReply() {
+  const ta = sbById("admin-reply-text");
+  const body = ta ? ta.value.trim() : "";
+  const uid = SB_ADMIN.openUser;
+  if (!body || !uid) return;
+  try {
+    await sbInsert("messages", { user_id: uid, kind: "info", sender: "admin", title: "Message de MON DEF", body: body.slice(0, 1000) });
+    ta.value = "";
+    await sbAdminLoadThreads();
+    sbRenderThread();
+    const box = sbById("admin-thread-msgs"); if (box) box.scrollTop = box.scrollHeight;
+  } catch (err) { alert(sbAuthMessage(err)); }
+}
+
+async function sbSaveTerms() {
+  if (!currentUser || currentUser.isAdmin || !SB.session) return;
+  try { await sbPatch("profiles", `id=eq.${currentUser.id}`, { terms_version: currentUser.termsVersion, terms_accepted_at: currentUser.termsAcceptedAt }); } catch (e) { /* on redemandera à la prochaine connexion */ }
+}
+
+// ---------- Sujets ajoutés par l'admin ----------
+async function sbAdminAddContent(v) {
+  const uploaded = { sujets: [], corriges: [] };
+  try {
+    const up = async (bucket, list, tag) => {
+      const metas = [];
+      let n = 0;
+      for (const f of list) {
+        n += 1;
+        const path = `custom/${v.id}/${tag}${n}-${sbSafeName(f.name)}`;
+        await sbUpload(bucket, path, f);
+        uploaded[bucket].push(path);
+        metas.push({ path, name: f.name, type: f.type || "", size: f.size });
+      }
+      return metas;
+    };
+    const files = await up("sujets", v.fileList, "s");
+    const filesSolution = await up("corriges", v.solFileList, "c");
+    const row = {
+      id: v.id, category: v.category, kind: v.kind, serie: v.serie, subject: v.subject, year: v.year || null,
+      term: v.term >= 1 && v.term <= 3 ? v.term : null, title: v.title, summary: v.summary,
+      statement: v.statement || null, coef: v.coef >= 1 && v.coef <= 8 ? v.coef : null, duration: v.duration || null,
+      files, has_solution: !!(v.solution || filesSolution.length), published: true
+    };
+    await sbInsert("documents", row);
+    if (v.solution || filesSolution.length) {
+      await sbInsert("document_solutions", { document_id: v.id, body: v.solution || null, files: filesSolution });
+    }
+    const item = sbRowToItem(row);
+    if (v.solution) item.solution = v.solution;
+    if (filesSolution.length) item.filesSolution = filesSolution.map(sbFileMeta);
+    return item;
+  } catch (err) {
+    await sbRemoveFiles("sujets", uploaded.sujets).catch(() => {});
+    await sbRemoveFiles("corriges", uploaded.corriges).catch(() => {});
+    throw err;
+  }
+}
+
+async function sbAdminDeleteItem(item) {
+  await sbRemoveFiles("sujets", (item.files || []).map(m => m.path || m.key));
+  await sbRemoveFiles("corriges", (item.filesSolution || []).map(m => m.path || m.key));
+  await sbDelete("documents", `id=eq.${encodeURIComponent(item.id)}`);
+}
+
+// Affichage des fichiers de l'admin (PDF, photos, Word) par liens temporaires.
+async function sbFilesHtml(metas, session, bucket) {
+  const parts = [];
+  for (const m of metas) {
+    let url = "";
+    try { url = await sbSignedUrl(bucket, m.path || m.key); } catch (err) { url = ""; }
+    if (session !== viewerSession) return null;
+    if (!url) { parts.push(`<div class="file-item"><p class="link-note">« ${esc(m.name)} » n'est pas disponible pour ton compte.</p></div>`); continue; }
+    const ext = extOf(m.name);
+    const kind = fileKind(m);
+    if (kind === "image" && INLINE_IMAGE_EXT.includes(ext)) {
+      parts.push(`<figure class="file-item"><img src="${esc(url)}" alt="${esc(m.name)}" loading="lazy"><figcaption><a href="${esc(url)}" target="_blank" rel="noopener">Ouvrir la photo en grand</a></figcaption></figure>`);
+    } else if (kind === "pdf") {
+      parts.push(`<div class="file-item"><a class="btn-link-big" href="${esc(url)}" target="_blank" rel="noopener">Ouvrir le PDF 📄</a><p class="link-note">${esc(m.name)}</p></div>`);
+    } else {
+      const what = kind === "word" ? "le document Word" : "la photo";
+      parts.push(`<div class="file-item"><a class="btn-link-big" href="${esc(url)}" target="_blank" rel="noopener">Télécharger ${what} ⬇</a><p class="link-note">${esc(m.name)}</p></div>`);
+    }
+  }
+  return { html: parts.join(""), pdfs: parts.length };
+}
